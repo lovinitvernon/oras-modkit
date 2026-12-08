@@ -18,5 +18,5 @@ pub use error::{Error, Result};
 pub use game::{Game, GameFiles};
 pub use garc::Garc;
 pub use build::{build, BuildOptions, BuildReport, Conflict, Workspace};
-pub use modfile::{discover, Mod};
+pub use modfile::{discover, Mod, ModType};
 pub use text::TextFile;

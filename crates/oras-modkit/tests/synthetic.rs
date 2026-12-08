@@ -294,3 +294,35 @@ fn schema_json_is_current() {
     let on_disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(on_disk, oras_modkit::tables::schema(), "run: oras-mod schema > data/schema.json");
 }
+
+#[test]
+fn manifest_type_is_checked_against_folders() {
+    use oras_modkit::{Mod, ModType};
+    let root = tmp("types");
+    let base = "id = \"m\"\nname = \"m\"\nauthor = \"t\"\nversion = \"1\"\ngame = \"both\"\n";
+    let mk = |name: &str, extra: &str, files: &[(&str, &[u8])]| {
+        let d = root.join(name);
+        write(&d, "mod.toml", format!("{base}{extra}").as_bytes());
+        for (rel, b) in files {
+            write(&d, rel, b);
+        }
+        Mod::load(&d)
+    };
+    let data: &[(&str, &[u8])] = &[("data/p.toml", b"[pokemon.torchic]\nbase_speed = 70\n")];
+    let both: &[(&str, &[u8])] =
+        &[("data/p.toml", b"[pokemon.torchic]\nbase_speed = 70\n"), ("assets/sound/x.bin", b"new file")];
+
+    // absent: inferred from the folders
+    let m = mk("none", "", both).unwrap();
+    assert_eq!(m.types(), vec![ModType::Data, ModType::Assets]);
+    // one value, and a list
+    assert!(mk("one", "type = \"data\"\n", data).is_ok());
+    assert!(mk("list", "type = [\"data\", \"assets\"]\n", both).is_ok());
+    // a declared type with no folder is fine (the launcher warns)
+    assert!(mk("extra", "type = [\"data\", \"code\"]\n", data).is_ok());
+    // a folder its type leaves out, an empty list, an unknown type
+    let e = mk("missing", "type = \"data\"\n", both).unwrap_err().to_string();
+    assert!(e.contains("assets/ folder"), "{e}");
+    assert!(mk("empty", "type = []\n", data).unwrap_err().to_string().contains("empty list"));
+    assert!(mk("bad", "type = \"music\"\n", data).is_err());
+}

@@ -21,6 +21,44 @@ impl GameSel {
     }
 }
 
+/// What a mod changes (`type` in mod.toml). The eonRS launcher shows data and asset mods as
+/// ready and code mods as needing its runtime; this kit builds all three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModType {
+    /// `data/*.toml` table edits.
+    Data,
+    /// `assets/` files and .bps patches.
+    #[serde(alias = "asset")]
+    Assets,
+    /// `code/*.toml` code.bin patches.
+    Code,
+}
+
+impl ModType {
+    pub fn folder(self) -> &'static str {
+        match self {
+            ModType::Data => "data",
+            ModType::Assets => "assets",
+            ModType::Code => "code",
+        }
+    }
+}
+
+/// `type = "data"` or `type = ["data", "assets"]`.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Vec<ModType>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(ModType),
+        Many(Vec<ModType>),
+    }
+    Ok(Some(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(t) => vec![t],
+        OneOrMany::Many(v) => v,
+    }))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -40,6 +78,10 @@ pub struct Manifest {
     pub language: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    /// `type`: data, assets and/or code. Optional here (taken from the folders when absent);
+    /// the eonRS launcher requires it. A folder whose type is not declared is an error.
+    #[serde(default, rename = "type", deserialize_with = "one_or_many")]
+    pub types: Option<Vec<ModType>>,
 }
 
 fn yes() -> bool {
@@ -105,7 +147,36 @@ impl Mod {
             collect_assets(&adir, &adir, &mut assets)?;
         }
         assets.sort_by(|a, b| a.romfs_path.cmp(&b.romfs_path));
-        Ok(Mod { manifest, dir: dir.to_path_buf(), data, assets, code })
+        let m = Mod { manifest, dir: dir.to_path_buf(), data, assets, code };
+        if let Some(declared) = &m.manifest.types {
+            if declared.is_empty() {
+                return Err(Error::in_mod(m.id(), "type is an empty list: give data, assets and/or code"));
+            }
+            for t in m.types() {
+                if !declared.contains(&t) {
+                    return Err(Error::in_mod(
+                        m.id(),
+                        format!("has a {}/ folder but type does not include \"{}\"", t.folder(), t.folder()),
+                    ));
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    /// What the mod's folders hold: data/*.toml, assets/ files, code/*.toml.
+    pub fn types(&self) -> Vec<ModType> {
+        let mut v = Vec::new();
+        if !self.data.is_empty() {
+            v.push(ModType::Data);
+        }
+        if !self.assets.is_empty() {
+            v.push(ModType::Assets);
+        }
+        if !self.code.is_empty() {
+            v.push(ModType::Code);
+        }
+        v
     }
 }
 

@@ -46,12 +46,18 @@ name = "Torchic buff"
 author = "you"
 version = "1.0.0"
 game = "both"                # as, or, or both
+type = "data"                # data, assets, code, or a list: ["data", "assets"]
 load_order = 10              # lower loads first; ties go by id
 dependencies = ["base-fixes"]  # must be present, enabled, and load earlier
 enabled = true               # optional, default true
 language = "en"              # names and text: en, fr, it, de, es, ko, ja, ja-kanji
 description = "..."          # optional
 ```
+
+`type` says which folders the mod uses: `data` for `data/*.toml`, `assets` for `assets/`,
+`code` for `code/*.toml`. It is optional here, but a mod with a folder its `type` leaves out
+is an error. The eonRS launcher requires `type`: it shows data and asset mods as ready and
+code mods as needing its runtime, so declare it if the mod should also load there.
 
 ## data/*.toml
 
