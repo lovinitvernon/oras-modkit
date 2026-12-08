@@ -1,0 +1,656 @@
+"""Generate the oras-modkit mappings: data/mappings.json, docs/ (GitHub Pages) and
+include/oras_mappings.h, for Pokemon Alpha Sapphire / Omega Ruby v1.4.
+
+    python -I tools/generate.py --atlas <eonRS>/tools/game_knowledge --decomp <oras-decomp>
+                                [--include-bulk] [--counts]
+
+Sources (read only; nothing of the game is read, only names, addresses and sizes):
+  - the Atlas records (eonRS tools/game_knowledge/records.json and records/*.json):
+    entries with status STATIC_VERIFIED or RUNTIME_VERIFIED. The bulk records
+    (auto_clones, auto_thunks: unnamed machine-code clones and branch thunks) are left
+    out unless --include-bulk is given.
+  - oras-decomp: config/as-v1.4/matched.csv (matched functions), symbols.txt,
+    functions.csv (sizes), config/or-v1.4/map.csv + functions.csv (Omega Ruby addresses),
+    ctors.csv / vtables.csv (vtables), include/**/Unk_*.h (struct layouts) and the
+    comment above each matched function in src/ (its description).
+
+Confidence:
+  matched   the function compiles from oras-decomp's source to the game's bytes; a field
+            offset or vtable used by such a function.
+  verified  an Atlas entry with STATIC_VERIFIED or RUNTIME_VERIFIED status.
+  guessed   a layout or vtable in oras-decomp's headers that no matched function proves yet.
+Confidence is about the address/offset and size. Names are mostly placeholders
+(f_, sub_, Unk_) or candidates; the description says so.
+"""
+import argparse
+import csv
+import html
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONF_RANK = {"matched": 0, "verified": 1, "guessed": 2}
+
+TOPICS = [
+    ("battle", "Battle", "Battle engine, battle UI and battle facilities."),
+    ("field", "Field", "Overworld: map, player, field events, camera, areas."),
+    ("party", "Party & Pokémon data", "Party list, boxes, summary, Pokédex, moves, Pokémon objects."),
+    ("items", "Items", "Bag, berries, Pokéblock case."),
+    ("save", "Save data", "Saving, battle video and photo saving."),
+    ("text", "Text", "Message windows, text and number input, language."),
+    ("ui", "UI", "Menus, title, input devices, rendering and sub-screen UI."),
+    ("other", "Other", "Everything not yet placed in a topic: system, contests, trading, GTS, test modules."),
+]
+TOPIC_IDS = [t[0] for t in TOPICS]
+
+MODULE_TOPIC = [
+    (r"^Dll(Battle|Sparring|Colosseum|VSDemo|LiveCup|TrialHouse)", "battle"),
+    (r"^Dll(Field|US|SkyTrip|Townmap|BackGround|SecretBase)", "field"),
+    (r"^Dll(PokeList|Status|Box|PokeViewer|WazaOboe|WazaOmoidashi|ShinkaDemo|EggDemo|Kawaigari|Poke3Select|SangoZukan|ZkUtil|DebugPokeMake)", "party"),
+    (r"^Dll(Bag|Nuts|PorocCase)", "items"),
+    (r"^Dll(GameClearSave|PhotoSaver|Report)", "save"),
+    (r"^Dll(StrInput|NumberInput|PssMessageWindow|DialogCommon|LangSelect)", "text"),
+    (r"^Dll(StartMenu|Config|PCMenu|Title|Pss|Heading|SubScreenTutorial|TrainerCase|Commendation|PhotoViewer)", "ui"),
+]
+RECORD_FILE_TOPIC = {"battle": "battle", "overworld": "field", "pokemon": "party", "ui": "ui", "renderer": "ui"}
+KEYWORDS = [
+    (r"(save|backup)", "save"),
+    (r"(message|text|string|font|glyph|utf-?16|wchar)", "text"),
+    (r"(archive|heap|file|memory|\bcro\b|loadcro|thread|elapsed)", "other"),  # system services
+    (r"(item|bag|berry|pokeblock|shop)", "items"),
+    (r"(battle|damage|trainer|mega|hpgauge)", "battle"),
+    (r"(party|pokemon|pokémon|species|shiny|cry|experience|maxhp|coredata)", "party"),
+    (r"(field|overworld|zone|weather|map|camera|player|dexnav|region)", "field"),
+    (r"(menu|button|key|controller|touch|circle ?pad|dpad|device|render|frustum|drawmodel|\bui\b)", "ui"),
+]
+
+
+def module_topic(module):
+    for pattern, topic in MODULE_TOPIC:
+        if re.search(pattern, module):
+            return topic
+    return None
+
+
+def keyword_topic(text):
+    text = re.sub(r"\bDll\w+", "", text or "")  # "Twin of DllField:0x..." says nothing of the topic
+    for pattern, topic in KEYWORDS:
+        if re.search(pattern, text, re.I):
+            return topic
+    return None
+
+
+def one_line(text, limit=170):
+    text = " ".join((text or "").split())
+    # drop the Atlas's "Static verification of f_X (0x..., ...)" preamble
+    text = re.sub(r"^Static (verification|disassembly)( of)? \S+( \([^)]*\))?( \([^)]*\))?( confirms| verifies)?[.:]?\s*", "", text)
+    if text[:1].islower():
+        text = text[0].upper() + text[1:]
+    m =re.match(r"(.+?[.;])(\s|$)", text)
+    if m:
+        text = m.group(1).rstrip(";.") + "."
+    if len(text) > limit:
+        text = text[: limit - 1].rsplit(" ", 1)[0] + "…"
+    return text
+
+
+def hx(n, width=8):
+    return None if n is None else f"0x{n:0{width}X}"
+
+
+def module_name(m):
+    return "code.bin" if m in ("main", "code.bin") else m
+
+
+# --------------------------------------------------------------------------- inputs
+
+def read_functions(path):
+    """(module, start) -> body size."""
+    sizes = {}
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            if row["body"]:
+                sizes[(row["module"], int(row["start"], 16))] = int(row["body"])
+    return sizes
+
+
+def read_or_map(path):
+    out = {}
+    with open(path, newline="") as f:
+        for row in csv.DictReader(f):
+            out[(row["module"], int(row["start"], 16))] = (int(row["other"], 16), row["status"])
+    return out
+
+
+def parse_where(where):
+    if ":" not in where:
+        return "code.bin", int(where, 16)
+    module, addr = where.split(":")
+    return module_name(module), int(addr, 16)
+
+
+def matched_descriptions(decomp):
+    """'<module>:0x<addr>' -> the // comment directly above the //! line of a matched source."""
+    out = {}
+    for path in (decomp / "src").rglob("*.cpp"):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for i, line in enumerate(lines):
+            m = re.match(r"\s*//!\s+(\S+)", line)
+            if not m:
+                continue
+            j, comment = i - 1, []
+            while j >= 0 and re.match(r"\s*//(?!!)", lines[j]):
+                comment.insert(0, re.sub(r"^\s*//\s?", "", lines[j]))
+                j -= 1
+            mod, addr = parse_where(m.group(1))
+            if comment:
+                out[(mod, addr)] = " ".join(comment)
+    return out
+
+
+# ------------------------------------------------------------------ struct layouts
+
+PRIM = {"u8": 1, "s8": 1, "bool": 1, "char": 1, "u16": 2, "s16": 2, "u32": 4, "s32": 4,
+        "f32": 4, "int": 4, "unsigned": 4}
+
+
+def strip_comments(src):
+    return re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+
+
+def parse_headers(include_dir):
+    """Return structs: name -> dict(file, comment, base, members[(type, name, count)], virtual, methods)."""
+    structs = {}
+    for path in sorted(include_dir.rglob("Unk_*.h")):
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        i = 0
+        while i < len(lines):
+            m = re.match(r"\s*struct\s+(\w+)\s*(?::\s*(\w+))?\s*\{\s*$", lines[i])
+            if not m or lines[i].rstrip().endswith("\\"):
+                i += 1
+                continue
+            name, base = m.group(1), m.group(2)
+            j, comment = i - 1, []
+            while j >= 0 and lines[j].strip().startswith("//"):
+                comment.insert(0, lines[j].strip()[2:].strip())
+                j -= 1
+            depth, body, k = 1, [], i + 1
+            while k < len(lines) and depth:
+                depth += lines[k].count("{") - lines[k].count("}")
+                body.append(lines[k])
+                k += 1
+            members, virtual, methods = [], False, []
+            d = 0
+            for line in body:
+                s = line.split("//")[0].strip()
+                if d == 0:
+                    if "virtual" in s:
+                        virtual = True
+                    mm = re.match(r"^((?:const\s+)?[A-Za-z_]\w*(?:\s*\*)*)\s+(\**)\s*([A-Za-z_]\w*)\s*(?:\[([^\]]+)\])?\s*;$", s)
+                    if mm and "(" not in s:
+                        typ = (mm.group(1) + mm.group(2)).replace(" ", "")
+                        count = int(mm.group(4), 0) if mm.group(4) else 1
+                        members.append((typ, mm.group(3), count))
+                    fm = re.search(r"\b(f_\w+|sub_[0-9A-Fa-f]+)\s*\(", s)
+                    if fm:
+                        methods.append(fm.group(1))
+                d += s.count("{") - s.count("}")
+            structs[name] = dict(file=path.relative_to(include_dir).as_posix(), comment=" ".join(comment),
+                                 base=base, members=members, virtual=virtual, methods=methods)
+            i = k
+    return structs
+
+
+def layout(structs):
+    """Compute size/align and member offsets (armcc AAPCS: natural alignment, vptr at 0)."""
+    done = {"Vec3": (12, 4, [])}
+    names_guessed = {}
+
+    def type_info(t):
+        if t.endswith("*"):
+            return 4, 4
+        if t in PRIM:
+            return PRIM[t], PRIM[t]
+        if t in structs or t in done:
+            size, align, _ = solve(t)
+            return size, align
+        raise KeyError(t)
+
+    def solve(name):
+        if name in done:
+            return done[name]
+        s = structs[name]
+        off, align, fields = 0, 1, []
+        if s["base"]:
+            bsize, balign, _ = solve(s["base"])
+            off, align = bsize, balign
+        elif s["virtual"]:
+            off, align = 4, 4
+        for typ, mname, count in s["members"]:
+            size, a = type_info(typ)
+            off = (off + a - 1) // a * a
+            fields.append((off, typ, mname, size * count))
+            off += size * count
+            align = max(align, a)
+        total = (off + align - 1) // align * align if off else (4 if s["virtual"] else 1)
+        done[name] = (total, align, fields)
+        return done[name]
+
+    out = {}
+    for name in structs:
+        try:
+            out[name] = solve(name)
+        except KeyError as e:
+            print(f"warning: {name}: unknown type {e}", file=sys.stderr)
+    return out
+
+
+# --------------------------------------------------------------------------- build
+
+def build(atlas_dir, decomp, include_bulk):
+    cfg = decomp / "config"
+    as_sizes = read_functions(cfg / "as-v1.4" / "functions.csv")
+    or_sizes = read_functions(cfg / "or-v1.4" / "functions.csv")
+    or_map = read_or_map(cfg / "or-v1.4" / "map.csv")
+    descs = matched_descriptions(decomp)
+
+    entries = {}  # key -> entry
+
+    def or_of(module, addr):
+        hit = or_map.get((module, addr))
+        if not hit:
+            return None, None, None
+        other, status = hit
+        return other, or_sizes.get((module, other)), status
+
+    def put(e):
+        key = (e["kind"], e["module"], e.get("as_addr"), e.get("struct"), e.get("offset"))
+        old = entries.get(key)
+        if old is None or CONF_RANK[e["confidence"]] < CONF_RANK[old["confidence"]]:
+            if old:  # keep the better name/description of the other source
+                if old["name_real"] and not e["name_real"]:
+                    e["name"], e["name_real"] = old["name"], True
+                if not e["desc"] or e["desc"].startswith("Matched;"):
+                    e["desc"] = old["desc"] or e["desc"]
+                e["topic"] = e["topic"] if e["topic"] != "other" else old["topic"]
+                e["sources"] = sorted(set(old["sources"]) | set(e["sources"]))
+            entries[key] = e
+        else:
+            old["sources"] = sorted(set(old["sources"]) | set(e["sources"]))
+            if e["name_real"] and not old["name_real"]:
+                old["name"], old["name_real"] = e["name"], True
+            if old["desc"].startswith("Matched;") and e["desc"]:
+                old["desc"] = e["desc"]
+            if old["topic"] == "other":
+                old["topic"] = e["topic"]
+
+    # 1. Atlas verified records
+    rec_files = [atlas_dir / "records.json"] + sorted((atlas_dir / "records").glob("*.json"))
+    skipped_bulk = Counter()
+    for path in rec_files:
+        stem = path.stem
+        bulk = stem.startswith("auto_")
+        recs = json.loads(path.read_text(encoding="utf-8"))["records"]
+        for r in recs:
+            if r.get("status") not in ("STATIC_VERIFIED", "RUNTIME_VERIFIED"):
+                continue
+            if r.get("game") not in (None, "ALPHA_SAPPHIRE") or r.get("version") not in (None, "1.4"):
+                continue
+            if bulk and not include_bulk:
+                skipped_bulk[stem] += 1
+                continue
+            kind = r.get("kind", "function")
+            if "address" in r:
+                a = r["address"]
+                module = module_name(a.get("module", "main"))
+                addr = a["value"]
+            else:
+                # structure records (vtable candidates) give the location in prose:
+                # "DllBattle ... module-relative 0xE55D0" / "DllBattle base plus 0xE55D0"
+                text = (r.get("summary") or "") + " " + (r.get("pointer_representation") or "")
+                m = re.search(r"(Dll\w+?)(?:\.cro)?\b.*?(?:module-relative|base plus)\s+(0x[0-9A-Fa-f]+)", text)
+                if not m:
+                    print(f"warning: {r['id']}: no address, left out", file=sys.stderr)
+                    continue
+                module, addr = m.group(1), int(m.group(2), 16)
+                if kind == "structure":
+                    kind = "global"
+            if kind not in ("function", "global", "field"):
+                print(f"warning: {r['id']}: kind {kind}, left out", file=sys.stderr)
+                continue
+            symbol = (r.get("mapping") or {}).get("symbol") or ""
+            orig = r.get("original_name") or ""
+            real = bool(orig) and not orig.startswith("Unknown")
+            name = orig if real else (r.get("name") or symbol)
+            other, osize, ostatus = or_of(module, addr)
+            summary = r.get("summary") or ""
+            topic = (module_topic(module) if module != "code.bin" else None) \
+                or (keyword_topic(name) if real else None) \
+                or RECORD_FILE_TOPIC.get(stem) or keyword_topic(summary) or "other"
+            put(dict(kind=kind, name=name, name_real=real or not re.match(r"^[ftm]\d*_?f?_?[0-9A-F]{8}$", name),
+                     symbol=symbol, module=module, as_addr=addr, or_addr=other, or_status=ostatus,
+                     size=r.get("size") or as_sizes.get((module, addr)), or_size=osize,
+                     confidence="verified", atlas_status=r["status"], topic=topic,
+                     desc=one_line(summary) + (" (candidate name)" if real and "candidate" in (r.get("name") or "").lower() else ""),
+                     sources=["atlas"]))
+
+    # 2. oras-decomp matched functions
+    matched = set()
+    with open(cfg / "as-v1.4" / "matched.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            module, addr = parse_where(row["where"])
+            matched.add((module, addr))
+            sym = row["symbol"]
+            other, osize, ostatus = or_of(module, addr)
+            d = descs.get((module, addr))
+            topic = (module_topic(module) if module != "code.bin" else None) or keyword_topic(sym + " " + (d or "")) or "other"
+            put(dict(kind="function", name=sym, name_real=not re.match(r"^(f_\w+_|sub_)[0-9A-F]{8}$", sym),
+                     symbol=sym, module=module, as_addr=addr, or_addr=other, or_status=ostatus,
+                     size=as_sizes.get((module, addr)), or_size=osize, confidence="matched", topic=topic,
+                     desc=one_line(d) if d else "Matched; purpose not yet described.",
+                     sources=["oras-decomp"]))
+
+    # 3. symbols.txt (named symbols; e.g. operator delete and its CRO import veneers)
+    for line in (cfg / "as-v1.4" / "symbols.txt").read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*(\S+)\s*=\s*(?:(\w+):)?(0x[0-9A-Fa-f]+)\s*(?:#\s*(.*))?$", line)
+        if not m:
+            continue
+        sym, module, addr, comment = m.group(1), m.group(2) or "code.bin", int(m.group(3), 16), m.group(4) or ""
+        other, osize, ostatus = or_of(module, addr)
+        conf = "matched" if (module, addr) in matched else "guessed"
+        topic = (module_topic(module) if module != "code.bin" else None) or "other"
+        desc = comment or ("Global operator delete." if sym == "_ZdlPv" else "")
+        put(dict(kind="function", name=sym, name_real=True, symbol=sym, module=module, as_addr=addr,
+                 or_addr=other, or_status=ostatus, size=as_sizes.get((module, addr)), or_size=osize,
+                 confidence=conf, topic=topic, desc=one_line(desc) or "Named in oras-decomp symbols.txt.",
+                 sources=["oras-decomp"]))
+
+    # 4. Unk_ struct layouts -> fields; their vtables -> globals
+    structs = parse_headers(decomp / "include")
+    lay = layout(structs)
+    matched_syms = set()
+    with open(cfg / "as-v1.4" / "matched.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            matched_syms.add(row["symbol"])
+    struct_summary = []
+    for sname, s in sorted(structs.items()):
+        if sname not in lay:
+            continue
+        size, align, fields = lay[sname]
+        mod_m = re.match(r"Unk_(?:(Dll\w+?|main)_)?(?:vtable_)?([0-9A-F]{8})", sname)
+        module = module_name(mod_m.group(1)) if mod_m and mod_m.group(1) else \
+            module_name(s["file"].split("/")[0]) if "/" in s["file"] else "code.bin"
+        proven = any(m in matched_syms for m in s["methods"])
+        # a helper struct (Unk_X_A, _Part, ...) is proven by its parent's matched functions
+        if not proven:
+            parent = re.sub(r"_(A|B|Part|Inner)$", "", sname)
+            proven = parent != sname and any(m in matched_syms for m in structs.get(parent, {}).get("methods", []))
+        conf = "matched" if proven else "guessed"
+        topic = module_topic(module) or "other"
+        struct_summary.append(dict(name=sname, module=module, size=size, header=s["file"], confidence=conf,
+                                   topic=topic, desc=one_line(s["comment"]) if s["comment"] else ""))
+        for off, typ, mname, fsize in fields:
+            if re.match(r"unk_[0-9A-Fa-f]+$", mname):
+                continue  # padding, not a known field
+            guessed_name = "guess" in s["comment"].lower() or mname.startswith("m_")
+            put(dict(kind="field", name=f"{sname}::{mname}", name_real=False, symbol=mname, struct=sname,
+                     offset=off, ftype=typ, module=module, as_addr=None, or_addr=None, or_status=None,
+                     size=fsize, or_size=None, confidence=conf, topic=topic,
+                     desc=f"{typ} at +0x{off:X}" + (" (name guessed)" if guessed_name else ""),
+                     sources=["oras-decomp"]))
+
+    # vtables of the classes named in include/ (globals: data address, slots*4 bytes)
+    vt_slots = Counter()
+    with open(cfg / "as-v1.4" / "vtables.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            vt_slots[(row["module"], int(row["vtable"], 16))] += 1
+    vt_matched = set()
+    with open(cfg / "as-v1.4" / "ctors.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            if (row["module"], int(row["function"], 16)) in matched:
+                vt_matched.add((row["module"], int(row["vtable"], 16)))
+    inc_text = "\n".join(p.read_text(encoding="utf-8") for p in (decomp / "include").rglob("*.h"))
+    for mod, addr in sorted(set(re.findall(r"Unk_(\w+?)_vtable_([0-9A-F]{8})", inc_text))):
+        module, a = module_name(mod), int(addr, 16)
+        key_mod = "main" if module == "code.bin" else module
+        slots = vt_slots.get((key_mod, a)) or vt_slots.get((module, a))
+        conf = "matched" if ((key_mod, a) in vt_matched or (module, a) in vt_matched) else "guessed"
+        cls = f"Unk_{mod}_vtable_{addr}"
+        sdesc = structs.get(cls, {}).get("comment", "")
+        put(dict(kind="global", name=f"_ZTV{len(cls)}{cls}", name_real=False, symbol=cls, module=module,
+                 as_addr=a, or_addr=None, or_status=None, size=slots * 4 if slots else None, or_size=None,
+                 confidence=conf, topic=module_topic(module) or "other",
+                 desc=(f"Vtable of {cls}, {slots} slots" if slots else f"Vtable of {cls}") +
+                      (f"; {one_line(sdesc, 110)}" if sdesc else "."),
+                 sources=["oras-decomp"]))
+
+    rows = sorted(entries.values(), key=lambda e: (TOPIC_IDS.index(e["topic"]), e["kind"] != "function",
+                                                   e["module"] != "code.bin", e["module"], e.get("as_addr") or 0,
+                                                   e.get("struct") or "", e.get("offset") or 0))
+    return rows, struct_summary, skipped_bulk
+
+
+# --------------------------------------------------------------------------- outputs
+
+def c_ident(s):
+    s = re.sub(r"[^A-Za-z0-9_]", "_", s)
+    return re.sub(r"_+", "_", s).strip("_")
+
+
+def write_header(rows, path):
+    out = ["/* oras_mappings.h - generated by tools/generate.py; do not edit.",
+           " * Pokemon Alpha Sapphire (AS) / Omega Ruby (OR) v1.4: names, addresses and sizes only.",
+           " *",
+           " *   ORAS_<SYM>_AS / _OR   code.bin: virtual address. CRO: offset in the module file",
+           " *                         (add the module's load base at run time).",
+           " *   ORAS_<SYM>_SIZE       bytes (functions: includes the literal pool).",
+           " *   ORAS_<SYM>_CONF       ORAS_MATCHED, ORAS_VERIFIED or ORAS_GUESSED.",
+           " *   ORAS_<STRUCT>_<FIELD>_OFS  byte offset of a field.",
+           " * An OR macro is absent when no Omega Ruby address is known.",
+           " * ORAS_ADDR(sym) picks the AS or OR address from ORAS_GAME_OR (define it for OR).",
+           " */",
+           "#ifndef ORAS_MAPPINGS_H", "#define ORAS_MAPPINGS_H", "",
+           "#define ORAS_MATCHED  0", "#define ORAS_VERIFIED 1", "#define ORAS_GUESSED  2", "",
+           "#define ORAS_CODE_BIN_BASE 0x00100000u", "",
+           "#ifdef ORAS_GAME_OR", "#define ORAS_ADDR(sym) (sym##_OR)", "#else",
+           "#define ORAS_ADDR(sym) (sym##_AS)", "#endif", ""]
+    conf_macro = {"matched": "ORAS_MATCHED", "verified": "ORAS_VERIFIED", "guessed": "ORAS_GUESSED"}
+    seen = set()
+    for tid, title, _ in TOPICS:
+        topic_rows = [r for r in rows if r["topic"] == tid]
+        if not topic_rows:
+            continue
+        out += ["", f"/* {'=' * 70}", f" * {title}", f" * {'=' * 70} */"]
+        for r in topic_rows:
+            if r["kind"] == "field":
+                base = c_ident(f"ORAS_{r['struct']}_{r['symbol']}").upper()
+                if base in seen:
+                    continue
+                seen.add(base)
+                out.append(f"#define {base}_OFS 0x{r['offset']:X} /* {r['ftype']}, {r['size']} B, {r['confidence']} */")
+                continue
+            sym = r["symbol"] if r["kind"] == "global" else (r["symbol"] or r["name"])
+            if r["kind"] == "function" and re.fullmatch(r"k[A-Z]\w*", r["name"]):
+                sym = r["name"]  # a candidate name from the Atlas (kIsShiny) reads better than f_00168F48
+            ident = c_ident(sym)
+            if r["module"] != "code.bin" and not ident.startswith(("f_", "m0", "Unk_")):
+                ident = f"{r['module']}_{ident}"
+            base = ("ORAS_" + ident + ("_VTABLE" if r["kind"] == "global" else "")).upper()
+            if base in seen:
+                base = f"{base}_{r['as_addr']:08X}"
+            seen.add(base)
+            out.append(f"/* {r['module']} {r['kind']}: {r['name'][:80]} - {r['desc'][:110]} */".replace("*/ ", "* / "))
+            out.append(f"#define {base}_AS 0x{r['as_addr']:08X}u")
+            if r["or_addr"] is not None:
+                out.append(f"#define {base}_OR 0x{r['or_addr']:08X}u")
+            if r["size"]:
+                out.append(f"#define {base}_SIZE 0x{r['size']:X}u")
+            out.append(f"#define {base}_CONF {conf_macro[r['confidence']]}")
+    out += ["", "#endif /* ORAS_MAPPINGS_H */", ""]
+    path.write_text("\n".join(out), encoding="utf-8", newline="\n")
+
+
+CSS = """
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--mute:#6b6a66;--line:#e4e1da;--acc:#3b5bdb;--m:#2b8a3e;--v:#1971c2;--g:#b35c00}
+@media(prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe7;--mute:#9b9a95;--line:#2d2c2a;--acc:#91a7ff;--m:#69db7c;--v:#74c0fc;--g:#ffa94d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{border-bottom:1px solid var(--line);padding:14px 24px;display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+header a.home{font-weight:650;color:var(--fg);text-decoration:none}nav a{margin-right:12px;color:var(--mute);text-decoration:none}
+nav a.on{color:var(--fg);font-weight:600}main{padding:20px 24px;max-width:1500px}h1{font-size:24px;margin:4px 0 6px}
+p.lead{color:var(--mute);margin:0 0 16px;max-width:820px}a{color:var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:var(--bg);font-weight:600;cursor:pointer;white-space:nowrap}
+td.mono,code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}td.mono{white-space:nowrap}
+td.name{white-space:normal;word-break:break-all;min-width:160px;max-width:280px}td.desc{min-width:320px}
+.c{font-size:11.5px;font-weight:600;padding:1px 6px;border-radius:9px;border:1px solid currentColor}
+.c-matched{color:var(--m)}.c-verified{color:var(--v)}.c-guessed{color:var(--g)}
+.tools{display:flex;gap:10px;margin:0 0 12px;flex-wrap:wrap;align-items:center}.tools input,.tools select{font:inherit;padding:5px 8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px}
+.tools input{min-width:280px}.count{color:var(--mute);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:18px 0}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;text-decoration:none;color:var(--fg)}.card:hover{border-color:var(--acc)}
+.card b{display:block;font-size:16px}.card span{color:var(--mute);font-size:13px}.card .n{font-size:22px;font-weight:650;margin-top:6px}
+.muted{color:var(--mute)}footer{padding:20px 24px;color:var(--mute);font-size:12.5px;border-top:1px solid var(--line);margin-top:24px}
+"""
+
+JS = """
+const q=document.getElementById('q'),k=document.getElementById('k'),c=document.getElementById('c'),n=document.getElementById('n');
+const rows=[...document.querySelectorAll('tbody tr')];
+function f(){const t=q.value.toLowerCase();let v=0;for(const r of rows){const ok=(!t||r.dataset.s.includes(t))&&(!k.value||r.dataset.k===k.value)&&(!c.value||r.dataset.c===c.value);r.hidden=!ok;if(ok)v++}n.textContent=v+' of '+rows.length+' entries'}
+[q,k,c].forEach(e=>e.addEventListener('input',f));f();
+document.querySelectorAll('th').forEach((th,i)=>th.addEventListener('click',()=>{const tb=th.closest('table').tBodies[0];const d=th.dataset.d=th.dataset.d==='1'?'-1':'1';
+[...tb.rows].sort((a,b)=>a.cells[i].textContent.localeCompare(b.cells[i].textContent,undefined,{numeric:true})*d).forEach(r=>tb.appendChild(r))}));
+"""
+
+
+def page(title, nav_on, body, topics_present):
+    nav = " ".join(f'<a href="{t}.html"{" class=on" if t == nav_on else ""}>{html.escape(n)}</a>'
+                   for t, n, _ in TOPICS if t in topics_present)
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)} · oras-modkit</title><link rel="stylesheet" href="style.css"></head>
+<body><header><a class="home" href="index.html">oras-modkit</a><nav>{nav}</nav></header>
+<main>{body}</main>
+<footer>Generated by tools/generate.py from the eonRS Atlas and oras-decomp. Names, addresses and sizes only: no game code, data or assets.
+Pokémon is a trademark of Nintendo, Creatures and GAME FREAK; this project is not affiliated with them.</footer></body></html>
+"""
+
+
+def fmt_addr(r, which):
+    if r["kind"] == "field":
+        return f"{html.escape(r['struct'])}+0x{r['offset']:X}" if which == "as" else "same layout"
+    a = r["as_addr"] if which == "as" else r["or_addr"]
+    if a is None:
+        return '<span class="muted">—</span>'
+    s = f"0x{a:08X}"
+    if which == "or" and r.get("or_status") == "differs":
+        s += ' <span class="muted" title="the code differs between AS and OR">≠</span>'
+    return s
+
+
+def write_site(rows, struct_summary, docs, stats):
+    docs.mkdir(parents=True, exist_ok=True)
+    (docs / "style.css").write_text(CSS.strip() + "\n", encoding="utf-8")
+    (docs / "table.js").write_text(JS.strip() + "\n", encoding="utf-8")
+    (docs / ".nojekyll").write_text("", encoding="utf-8")
+    present = {r["topic"] for r in rows}
+    by_topic = defaultdict(list)
+    for r in rows:
+        by_topic[r["topic"]].append(r)
+
+    cards = []
+    for tid, title, blurb in TOPICS:
+        if tid not in present:
+            continue
+        cnt = Counter(r["kind"] for r in by_topic[tid])
+        cards.append(f'<a class="card" href="{tid}.html"><b>{html.escape(title)}</b><span>{html.escape(blurb)}</span>'
+                     f'<div class="n">{len(by_topic[tid])}</div><span>{cnt["function"]} functions · {cnt["global"]} globals · {cnt["field"]} fields</span></a>')
+    conf = Counter(r["confidence"] for r in rows)
+    index = f"""<h1>ORAS v1.4 mappings</h1>
+<p class="lead">Functions, globals and struct fields of Pokémon Alpha Sapphire and Omega Ruby v1.4, with the address in each game,
+size, module and how sure we are. {len(rows)} entries: {conf['matched']} matched, {conf['verified']} verified, {conf['guessed']} guessed.</p>
+<div class="cards">{''.join(cards)}</div>
+<h2>Confidence</h2>
+<p><span class="c c-matched">matched</span> oras-decomp compiles the function from C++ to the game's exact bytes (for a field or vtable: used by such a function).<br>
+<span class="c c-verified">verified</span> the eonRS Atlas verified the entry statically (STATIC_VERIFIED) or in the running game (RUNTIME_VERIFIED).<br>
+<span class="c c-guessed">guessed</span> a layout or address in oras-decomp's headers that no matched function proves yet.</p>
+<p>Confidence is about the address, offset and size. Most names are placeholders (<code>f_DllBattle_0001BC48</code>, <code>sub_…</code>, <code>Unk_…</code>);
+candidate names from other projects are marked in the description.</p>
+<h2>Addresses</h2>
+<p><b>code.bin</b> entries are virtual addresses (code.bin starts at <code>0x00100000</code>). <b>CRO</b> entries (<code>DllBattle</code>, <code>DllField</code>, …) are offsets in the
+module file: add the base the CRO was loaded at. The OR column is blank when no Omega Ruby address is known; ≠ marks code that differs between the games.
+Function sizes include the literal pool.</p>
+<h2>Use it</h2>
+<p>The same data is in <code>include/oras_mappings.h</code> (C macros) and <a href="mappings.json">mappings.json</a>.
+<code>examples/luma-patch</code> builds a Luma3DS <code>code.ips</code> from the header.</p>
+"""
+    (docs / "index.html").write_text(page("Mappings", "", index, present), encoding="utf-8")
+
+    for tid, title, blurb in TOPICS:
+        if tid not in present:
+            continue
+        trs = []
+        for r in by_topic[tid]:
+            name = html.escape(r["name"])
+            sym = html.escape(r["symbol"] or "")
+            s = " ".join([r["name"], r["symbol"] or "", r["module"], r["desc"],
+                          f"{r['as_addr']:08x}" if r["as_addr"] is not None else "",
+                          f"{r['or_addr']:08x}" if r["or_addr"] is not None else ""]).lower()
+            trs.append(
+                f'<tr data-k="{r["kind"]}" data-c="{r["confidence"]}" data-s="{html.escape(s)}">'
+                f'<td class="mono name" title="{sym}">{name}</td><td>{r["kind"]}</td><td class="mono">{fmt_addr(r, "as")}</td>'
+                f'<td class="mono">{fmt_addr(r, "or")}</td><td class="mono">{("0x%X" % r["size"]) if r["size"] else "—"}</td>'
+                f'<td>{html.escape(r["module"])}</td><td><span class="c c-{r["confidence"]}">{r["confidence"]}</span></td>'
+                f'<td class="desc">{html.escape(r["desc"])}</td></tr>')
+        body = f"""<h1>{html.escape(title)}</h1><p class="lead">{html.escape(blurb)}</p>
+<div class="tools"><input id="q" placeholder="Filter by name, address, module, description" autofocus>
+<select id="k"><option value="">All kinds</option><option>function</option><option>global</option><option>field</option></select>
+<select id="c"><option value="">All confidence</option><option>matched</option><option>verified</option><option>guessed</option></select>
+<span class="count" id="n"></span></div>
+<table><thead><tr><th>Name</th><th>Kind</th><th>AS</th><th>OR</th><th>Size</th><th>Module</th><th>Confidence</th><th>Description</th></tr></thead>
+<tbody>{''.join(trs)}</tbody></table><script src="table.js"></script>"""
+        (docs / f"{tid}.html").write_text(page(title, tid, body, present), encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--atlas", type=Path, default=ROOT.parent / "eonRS" / "tools" / "game_knowledge")
+    ap.add_argument("--decomp", type=Path, default=ROOT.parent / "oras-decomp")
+    ap.add_argument("--include-bulk", action="store_true", help="also list the Atlas's auto_clones/auto_thunks records")
+    ap.add_argument("--counts", action="store_true", help="print the topic counts and write nothing")
+    args = ap.parse_args()
+
+    rows, structs, skipped = build(args.atlas, args.decomp, args.include_bulk)
+    by = defaultdict(Counter)
+    for r in rows:
+        by[r["topic"]][r["kind"]] += 1
+        by[r["topic"]][r["confidence"]] += 1
+    print(f"{'topic':<22}{'total':>7}{'func':>7}{'glob':>7}{'field':>7}{'match':>7}{'verif':>7}{'guess':>7}")
+    for tid, title, _ in TOPICS:
+        c = by[tid]
+        print(f"{title:<22}{c['function'] + c['global'] + c['field']:>7}{c['function']:>7}{c['global']:>7}{c['field']:>7}"
+              f"{c['matched']:>7}{c['verified']:>7}{c['guessed']:>7}")
+    print(f"{'total':<22}{len(rows):>7}")
+    if skipped:
+        print("left out (bulk Atlas records, --include-bulk to add):", dict(skipped))
+    if args.counts:
+        return
+
+    data = [{k: v for k, v in r.items() if k not in ("name_real",)} for r in rows]
+    (ROOT / "docs").mkdir(exist_ok=True)
+    payload = {"game": "Pokemon Alpha Sapphire / Omega Ruby", "version": "1.4",
+               "note": "Names, addresses and sizes only; no game bytes or assets.",
+               "entries": data, "structs": structs}
+    (ROOT / "data").mkdir(exist_ok=True)
+    text = json.dumps(payload, indent=1, ensure_ascii=False)
+    (ROOT / "data" / "mappings.json").write_text(text + "\n", encoding="utf-8")
+    write_site(rows, structs, ROOT / "docs", by)
+    (ROOT / "docs" / "mappings.json").write_text(text + "\n", encoding="utf-8")
+    write_header(rows, ROOT / "include" / "oras_mappings.h")
+
+
+if __name__ == "__main__":
+    main()

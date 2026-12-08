@@ -1,0 +1,4 @@
+examples/*/out/
+examples/*/make_ips
+examples/*/make_ips.exe
+__pycache__/
