@@ -25,8 +25,9 @@ target/release/oras-mod build --game base.3ds --update v1.4-update.cia --mods ex
 ```
 
 Your containers must be decrypted (GodMode9). `--game` may also be a folder of extracted
-files. eonrs-loader from eonRS-git reads code.bin and the ExHeader; it is a path dependency
-(`../eonRS-git/crates/eonrs-loader`), so check eonRS-git out next to this repository.
+files. code.bin and the ExHeader are read by `eonrs-loader` from
+[eonRS](https://github.com/lovinitvernon/eonRS), a git dependency pinned to one commit;
+Cargo fetches it.
 
 ## Layout
 
