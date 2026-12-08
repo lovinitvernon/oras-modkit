@@ -545,3 +545,79 @@ mod tests {
         assert_eq!(parse_slot(&write_slot(&s)), s);
     }
 }
+
+// ------------------------------------------------------------------------- schema
+
+fn ty_name(t: Ty) -> String {
+    match t {
+        U8 => "u8 (0-255)".into(),
+        I8 => "s8 (-128-127)".into(),
+        U16 => "u16 (0-65535)".into(),
+        U32 => "u32".into(),
+        Bits16 { width, .. } | Bits8 { width, .. } => format!("{width}-bit (0-{})", (1u32 << width) - 1),
+        U16Scaled(s) => format!("u16 x{s} (multiple of {s})"),
+        BitSet { bytes } => format!("list of bit numbers 0-{}", bytes * 8 - 1),
+    }
+}
+
+fn ref_name(r: Ref) -> Option<&'static str> {
+    match r {
+        Ref::Number => None,
+        Ref::Species => Some("species"),
+        Ref::Move => Some("move"),
+        Ref::Item => Some("item"),
+        Ref::Ability => Some("ability"),
+        Ref::Type => Some("type"),
+        Ref::TrainerClass => Some("trainer class"),
+    }
+}
+
+fn fields_json(fields: &[Field], aliases: &[(&str, &str)]) -> serde_json::Value {
+    fields
+        .iter()
+        .map(|f| {
+            let al: Vec<&str> = aliases.iter().filter(|(_, n)| *n == f.name).map(|(a, _)| *a).collect();
+            serde_json::json!({
+                "name": f.name, "offset": f.off, "type": ty_name(f.ty),
+                "names": ref_name(f.refers), "aliases": al,
+            })
+        })
+        .collect()
+}
+
+/// What a data mod can edit, for the documentation site (`oras-mod schema`).
+pub fn schema() -> serde_json::Value {
+    use serde_json::json;
+    json!({
+        "tables": [
+            {"section": "pokemon", "key": "species name or number; name#form for a form", "garc": PERSONAL,
+             "record": PERSONAL_SIZE, "what": "Personal data: base stats, types, abilities, items, growth, TM/HM and tutor sets",
+             "fields": fields_json(PERSONAL_FIELDS, PERSONAL_ALIASES)},
+            {"section": "pokemon", "key": "learnset = [{ level, move }]", "garc": LEVELUP, "record": null,
+             "what": "Level-up moves: the whole list is replaced", "fields": []},
+            {"section": "pokemon", "key": "evolutions = [{ method, species, level | item | move | argument }]", "garc": EVOLUTION,
+             "record": EVOLUTION_SLOTS * 6, "what": "Evolutions: up to 8 per species", "fields": []},
+            {"section": "move", "key": "move name or number", "garc": MOVES, "record": MOVE_SIZE,
+             "what": "Moves (one WD pack in entry 0)", "fields": fields_json(MOVE_FIELDS, &[])},
+            {"section": "item", "key": "item name or number", "garc": ITEMS, "record": ITEM_SIZE,
+             "what": "Items", "fields": fields_json(ITEM_FIELDS, &[])},
+            {"section": "trainer", "key": "trainer number", "garc": TRDATA, "record": TRAINER_SIZE,
+             "what": "Trainers; team = [{ species, level, form, iv, ability, gender, item, moves }] goes to a/0/3/8",
+             "fields": fields_json(TRAINER_FIELDS, &[])},
+            {"section": "encounter", "key": "zone number", "garc": ENCDATA, "record": ENCOUNTER_TABLE,
+             "what": "Wild encounters: give whole groups of { species, min, max, form }",
+             "fields": ENCOUNTER_GROUPS.iter().map(|(g, n)| json!({"name": g, "offset": null, "type": format!("{n} slots"), "names": "species", "aliases": []})).collect::<Vec<_>>()},
+        ],
+        "text": {
+            "game": "a/0/7/(1 + language)", "story": "a/0/8/(1 + language)",
+            "languages": ["ja (kana)", "ja-kanji", "en", "fr", "it", "de", "es", "ko"],
+            "files": [
+                [text_ids::MOVES, "Move names"], [16, "Move descriptions"], [text_ids::TYPES, "Type names"],
+                [text_ids::TRAINER_CLASSES, "Trainer classes"], [text_ids::TRAINER_NAMES, "Trainer names"],
+                [23, "Trainer battle text"], [text_ids::ABILITIES, "Ability names"], [text_ids::NATURES, "Natures"],
+                [90, "Location names"], [text_ids::SPECIES, "Species names"], [text_ids::ITEMS, "Item names"],
+                [117, "Item descriptions"],
+            ],
+        },
+    })
+}

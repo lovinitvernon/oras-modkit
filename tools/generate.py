@@ -97,6 +97,99 @@ def one_line(text, limit=170):
     return text
 
 
+# --------------------------------------------------------------------------- modder view
+# The topic pages show only functions a modder can use: ones with a real (candidate) name such
+# as kIsShiny or kStartTrainerBattle. Placeholders (f_, sub_, Unk_), machine-code clones,
+# thunks, tiny accessors, vtables and struct offsets go to the "Decomp internals" pages.
+
+AREAS = [
+    ("battle", "Battle", "Starting battles, battle music, trainer models, weather, the battle controller."),
+    ("pokemon", "Pokémon", "Shininess, HP and experience, cries, the party list."),
+    ("items", "Items & shops", "Shop stock and purchases, item lookup."),
+    ("field", "Overworld", "Zones, weather, wild and static encounters, the player, camera, scripts."),
+    ("text", "Text", "Text files, text tags, fonts, text boxes."),
+    ("graphics", "Graphics", "Models, materials, lights, layouts and panes, particles, fades."),
+    ("input", "Input", "Buttons, D-pad, circle pad, touch screen."),
+    ("audio", "Audio", "Music, sound effects, cries."),
+    ("system", "System", "Files and archives, CRO loading, heaps, time, random numbers, the main loop."),
+]
+AREA_IDS = [a[0] for a in AREAS]
+AREA_RULES = [
+    (r"Sound|Music|PlayCry", "audio"),
+    (r"Touchscreen|CirclePad|Dpad|Keyboard(?!WordFilter)|DeviceGet|Controller(Get|Is)(Released|New|Key|Repeated)", "input"),
+    (r"Shop|Item|Bag|Berry", "items"),
+    (r"Battle|Trainer|Wild|Mega|HpGauge|^kController|Situation|Broadcaster|MoveListener|EntryAnimation|^kUpdateView", "battle"),
+    (r"Shiny|Pokemon|MaxHp|Experience|Party|DataAccessor|CoreData|Motion", "pokemon"),
+    (r"Zone|Weather|Encounter|Player|Camera|TownMap|Region|DexNav|Script|Overworld|Trade|MoveModel|ResidentModel|CreateModels", "field"),
+    (r"Text|Font|Glyph|Lang|WordFilter|String", "text"),
+    (r"H3d|Graphics|Scene|Light|Shader|Mesh|Layout|Pane|Particle|Model|Fade|Framebuffer|Scissor|Render|Animation|Image|Picture|scene_|Frustum|Resource|Effect", "graphics"),
+    (r"Archive|File|Fs|Heap|Cro|Memory|Time|Random|Thread|Loop|Entrypoint|Process|CallApp|Backup|Frame|critical|nn_", "system"),
+]
+NOISE_NAME = re.compile(
+    r"(\+0x|\bat \+|trampoline|thunk|stub|veneer|epilogue|prologue|indirect|guest|register|\bword\b|\bbyte\b|"
+    r"pointer|literal|dispatch|tail|clone|twin|return without|\bslot\b|flag at|field at|\br\d+\b|return_const|"
+    r"offset|load_u\d|write_u\d|store_u\d|increment_|decrement_|module words|^clear |copy_fields|state-machine|"
+    r"\(m0\w+_f_|^function\.|wrapper|forward|placeholder|no-op|noop|\bnop\b|unknown|vtable|ctor|dtor|"
+    r"constructor|destructor|operator|crt_|Indexed|Entry|[0-9A-F]{5,}|^Dll\w+_|state\d|context)", re.I)
+GAME_WORD = re.compile(r"(shop|bag|pokemon|pokémon|battle|lang|save|item|trainer|encounter|zone|weather|"
+                       r"contest|berry|pocket|party|text|frustum)", re.I)
+NOISE_NOTE = re.compile(r"(guest|\br\d+\b|\bsp\b|\+0x|0x[0-9A-F]{4,}|x86|disassembl|lift|literal|stack|basic block|"
+                        r"\bleaf\b|span|host code|\bf_[0-9A-F]|\bsub_|recompil|wrapper|register|\blr\b|\bpc\b|\bbl\b|"
+                        r"push|pop|branch|instruction|opcode|code\d+\.o|lines|non-truncated|struct at|byte at|word at|\[|m0\d\d_|"
+                        r"pointer|implements|^As |dereference|routine|helper|lookup of)",
+                        re.I)
+
+
+def modder_area(e):
+    """The area of a function a modder can use, or None for decomp internals."""
+    if e["kind"] != "function" or e.get("as_addr") is None:
+        return None
+    n = e["name"]
+    if re.fullmatch(r"(system::)?k[A-Z]\w+", n):
+        pass
+    elif re.match(r"^(f_|sub_|m\d+_f_|t_|_Z|Unk_|FUN_|j_)", n) or NOISE_NAME.search(n) or not GAME_WORD.search(n):
+        return None
+    elif (e.get("size") or 0) <= 16:
+        return None
+    key = n.split("::")[-1]
+    if e["module"] == "DllBattle":
+        return "battle"
+    for pattern, area in AREA_RULES:
+        if re.search(pattern, key):
+            return area
+    if e["module"] == "DllField":
+        return "field"
+    return "system"
+
+
+def humanize(name):
+    """kStartTrainerBattle -> 'Start trainer battle'."""
+    n = name.split("::")[-1]
+    if re.fullmatch(r"k[A-Z]\w+", n):
+        n = n[1:]
+    if " " in n:
+        return n[0].upper() + n[1:]
+    n = n.replace("_", " ")
+    n = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", n)
+    words = n.split()
+    keep = {"HP", "UV", "RGB", "CRO", "SD", "GTS", "H3d"}
+    out = [w if w in keep or (len(w) > 1 and w.isupper()) else w.lower() for w in words]
+    for i, w in enumerate(out):
+        out[i] = {"hp": "HP", "h3d": "H3D", "rgb": "RGB", "uv": "UV", "cro": "CRO", "sdmc": "SD card", "dex": "Dex",
+                  "nav": "Nav", "fs": "file system", "mega": "Mega"}.get(w, w)
+    s = " ".join(out)
+    s = s.replace("Dex Nav", "DexNav").replace("dex nav", "DexNav")
+    return s[0].upper() + s[1:] if s else name
+
+
+def clean_note(desc):
+    """A short plain note from the Atlas/decomp description, or '' when it only speaks of machine code."""
+    d = one_line(desc or "", 140)
+    if not d or NOISE_NOTE.search(d) or re.match(r"^(Twin|Clone|Thunk|Static|Statically|Verified|Matched)", d):
+        return ""
+    return d
+
+
 def hx(n, width=8):
     return None if n is None else f"0x{n:0{width}X}"
 
@@ -521,28 +614,31 @@ td.name{white-space:normal;word-break:break-all;min-width:160px;max-width:280px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:18px 0}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;text-decoration:none;color:var(--fg)}.card:hover{border-color:var(--acc)}
 .card b{display:block;font-size:16px}.card span{color:var(--mute);font-size:13px}.card .n{font-size:22px;font-weight:650;margin-top:6px}
+pre{background:color-mix(in srgb,var(--line) 45%,transparent);padding:10px 14px;border-radius:8px;overflow:auto;max-width:820px}
 .muted{color:var(--mute)}footer{padding:20px 24px;color:var(--mute);font-size:12.5px;border-top:1px solid var(--line);margin-top:24px}
 """
 
 JS = """
-const q=document.getElementById('q'),k=document.getElementById('k'),c=document.getElementById('c'),n=document.getElementById('n');
-const rows=[...document.querySelectorAll('tbody tr')];
-function f(){const t=q.value.toLowerCase();let v=0;for(const r of rows){const ok=(!t||r.dataset.s.includes(t))&&(!k.value||r.dataset.k===k.value)&&(!c.value||r.dataset.c===c.value);r.hidden=!ok;if(ok)v++}n.textContent=v+' of '+rows.length+' entries'}
-[q,k,c].forEach(e=>e.addEventListener('input',f));f();
-document.querySelectorAll('th').forEach((th,i)=>th.addEventListener('click',()=>{const tb=th.closest('table').tBodies[0];const d=th.dataset.d=th.dataset.d==='1'?'-1':'1';
+const $=id=>document.getElementById(id);const q=$('q'),k=$('k'),c=$('c'),n=$('n');
+const rows=[...document.querySelectorAll('table.f tbody tr')];
+function f(){if(!q)return;const t=q.value.toLowerCase();let v=0;for(const r of rows){const ok=(!t||r.dataset.s.includes(t))&&(!k||!k.value||r.dataset.k===k.value)&&(!c||!c.value||r.dataset.c===c.value);r.hidden=!ok;if(ok)v++}if(n)n.textContent=v+' of '+rows.length}
+[q,k,c].forEach(e=>e&&e.addEventListener('input',f));f();
+document.querySelectorAll('th').forEach(th=>th.addEventListener('click',()=>{const i=th.cellIndex,tb=th.closest('table').tBodies[0];const d=th.dataset.d=th.dataset.d==='1'?'-1':'1';
 [...tb.rows].sort((a,b)=>a.cells[i].textContent.localeCompare(b.cells[i].textContent,undefined,{numeric:true})*d).forEach(r=>tb.appendChild(r))}));
 """
 
+MODDING_URL = "https://github.com/lovinitvernon/oras-modkit/blob/main/docs/modding.md"
+NAV = [("index", "Start"), ("data", "Game data")] + [(a, t) for a, t, _ in AREAS] + [("internals", "Decomp internals")]
 
-def page(title, nav_on, body, topics_present):
-    nav = " ".join(f'<a href="{t}.html"{" class=on" if t == nav_on else ""}>{html.escape(n)}</a>'
-                   for t, n, _ in TOPICS if t in topics_present)
+
+def page(title, nav_on, body):
+    nav = " ".join(f'<a href="{p}.html"{" class=on" if p == nav_on else ""}>{html.escape(n)}</a>' for p, n in NAV)
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)} · oras-modkit</title><link rel="stylesheet" href="style.css"></head>
 <body><header><a class="home" href="index.html">oras-modkit</a><nav>{nav}</nav></header>
 <main>{body}</main>
-<footer>Generated by tools/generate.py from the eonRS Atlas and oras-decomp. Names, addresses and sizes only: no game code, data or assets.
+<footer>Generated by tools/generate.py from the eonRS Atlas, oras-decomp and the mod kit's own table definitions. Names, addresses and sizes only: no game code, data or assets.
 Pokémon is a trademark of Nintendo, Creatures and GAME FREAK; this project is not affiliated with them.</footer></body></html>
 """
 
@@ -559,69 +655,169 @@ def fmt_addr(r, which):
     return s
 
 
-def write_site(rows, struct_summary, docs, stats):
-    docs.mkdir(parents=True, exist_ok=True)
-    (docs / "style.css").write_text(CSS.strip() + "\n", encoding="utf-8")
-    (docs / "table.js").write_text(JS.strip() + "\n", encoding="utf-8")
-    (docs / ".nojekyll").write_text("", encoding="utf-8")
-    present = {r["topic"] for r in rows}
+def patch_cell(r):
+    if r["module"] != "code.bin":
+        return (f'<span class="muted" title="In the {html.escape(r["module"])} CRO: Luma3DS code patches reach code.bin only">'
+                f'{html.escape(r["module"])}</span>')
+    if r["or_addr"] is None:
+        return '<span title="code.bin, but no Omega Ruby address is known">code.bin (AS only)</span>'
+    return '<b title="Name it as target in code/*.toml">code.bin</b>'
+
+
+def write_area(docs, aid, title, blurb, rows):
+    trs = []
+    for r in rows:
+        what = humanize(r["name"])
+        note = clean_note(r["desc"])
+        s = " ".join([r["name"], what, note, r["module"],
+                      f"{r['as_addr']:08x}", f"{r['or_addr']:08x}" if r["or_addr"] is not None else ""]).lower()
+        trs.append(
+            f'<tr data-c="{r["confidence"]}" data-s="{html.escape(s)}"><td class="mono name">{html.escape(r["name"])}</td>'
+            f'<td class="desc">{html.escape(what)}' + (f'<br><span class="muted">{html.escape(note)}</span>' if note else "") + "</td>"
+            f'<td class="mono">{fmt_addr(r, "as")}</td><td class="mono">{fmt_addr(r, "or")}</td>'
+            f'<td class="mono">{("0x%X" % r["size"]) if r["size"] else "—"}</td><td>{r.get("mode") or "—"}</td>'
+            f'<td>{patch_cell(r)}</td><td><span class="c c-{r["confidence"]}">{r["confidence"]}</span></td></tr>')
+    body = f"""<h1>{html.escape(title)}</h1><p class="lead">{html.escape(blurb)}</p>
+<p class="muted">Names with a <code>k</code> prefix are the community's names for these functions. A <b>code.bin</b> function can be the
+<code>target</code> of a <a href="{MODDING_URL}#codetoml">code patch</a>; one in a CRO (DllBattle, DllField, …) cannot, because Luma3DS patches
+code.bin only. Thumb functions cannot take a hook.</p>
+<div class="tools"><input id="q" placeholder="Filter: name, address, what it does" autofocus>
+<select id="c"><option value="">All confidence</option><option>matched</option><option>verified</option><option>guessed</option></select>
+<span class="count" id="n"></span></div>
+<table class="f"><thead><tr><th>Name</th><th>What it does</th><th>AS address</th><th>OR address</th><th>Size</th><th>Mode</th><th>Lives in</th><th>Confidence</th></tr></thead>
+<tbody>{''.join(trs)}</tbody></table><script src="table.js"></script>"""
+    (docs / f"{aid}.html").write_text(page(title, aid, body), encoding="utf-8")
+
+
+def write_data_page(docs, schema):
+    parts = ["""<h1>Game data you can edit</h1>
+<p class="lead">Everything a <code>data/*.toml</code> file in a mod can change, without writing code. The mod kit reads these tables from
+your own game, applies your edits and rebuilds the files. Field names and the values they accept come straight from the mod kit,
+so this page is always current. Values that name something (a type, an ability, a move, an item) take the English name or the number.</p>
+<p>Jump to: """ + " · ".join(f'<a href="#{html.escape(t["section"])}-{i}">{html.escape(t["what"].split(":")[0].split(" (")[0].split(";")[0])}</a>'
+                         for i, t in enumerate(schema["tables"])) + ' · <a href="#text">Text</a></p>']
+    for i, t in enumerate(schema["tables"]):
+        name = t["what"].split(":")[0].split(" (")[0].split(";")[0]
+        parts.append(f'<h2 id="{html.escape(t["section"])}-{i}">{html.escape(name)}</h2>'
+                     f'<p>{html.escape(t["what"])}. In <code>[{html.escape(t["section"])}.&lt;key&gt;]</code>, the key is the '
+                     f'{html.escape(t["key"])}. Game file <code>{html.escape(t["garc"])}</code>'
+                     + (f', {t["record"]}-byte records' if t.get("record") else "") + ".</p>")
+        if t["fields"]:
+            trs = "".join(
+                f'<tr><td class="mono">{html.escape(f["name"])}</td><td>{html.escape(f["type"])}'
+                + (f' <span class="muted">· {html.escape(f["names"])} name or number</span>' if f.get("names") else "")
+                + f'</td><td class="mono">{"—" if f.get("offset") is None else "0x%02X" % f["offset"]}</td><td class="mono">{html.escape(", ".join(f.get("aliases") or [])) or "—"}</td></tr>'
+                for f in t["fields"])
+            parts.append(f'<table><thead><tr><th>Field</th><th>Value</th><th>Offset</th><th>Also accepted as</th></tr></thead><tbody>{trs}</tbody></table>')
+    tx = schema["text"]
+    trs = "".join(f'<tr><td class="mono">{n}</td><td>{html.escape(w)}</td></tr>' for n, w in tx["files"])
+    parts.append(f"""<h2 id="text">Text</h2>
+<p>Any line of any text file can be replaced with <code>[text.game.&lt;file&gt;]</code> (menus, names, descriptions: {html.escape(tx["game"])})
+or <code>[text.story.&lt;file&gt;]</code> (dialogue: {html.escape(tx["story"])}). Languages: {html.escape(", ".join(tx["languages"]))}.
+Run <code>oras-mod text --game … --file 14</code> to list a file's lines with their numbers. Files you will want most often:</p>
+<table><thead><tr><th>Game text file</th><th>Contents</th></tr></thead><tbody>{trs}</tbody></table>""")
+    (docs / "data.html").write_text(page("Game data", "data", "\n".join(parts)), encoding="utf-8")
+
+
+def write_internals(docs, rows):
     by_topic = defaultdict(list)
     for r in rows:
         by_topic[r["topic"]].append(r)
-
     cards = []
     for tid, title, blurb in TOPICS:
-        if tid not in present:
+        if not by_topic[tid]:
             continue
         cnt = Counter(r["kind"] for r in by_topic[tid])
-        cards.append(f'<a class="card" href="{tid}.html"><b>{html.escape(title)}</b><span>{html.escape(blurb)}</span>'
+        cards.append(f'<a class="card" href="internals-{tid}.html"><b>{html.escape(title)}</b><span>{html.escape(blurb)}</span>'
                      f'<div class="n">{len(by_topic[tid])}</div><span>{cnt["function"]} functions · {cnt["global"]} globals · {cnt["field"]} fields</span></a>')
-    conf = Counter(r["confidence"] for r in rows)
-    index = f"""<h1>ORAS v1.4 mappings</h1>
-<p class="lead">Functions, globals and struct fields of Pokémon Alpha Sapphire and Omega Ruby v1.4, with the address in each game,
-size, module and how sure we are. {len(rows)} entries: {conf['matched']} matched, {conf['verified']} verified, {conf['guessed']} guessed.</p>
-<div class="cards">{''.join(cards)}</div>
-<h2>Confidence</h2>
-<p><span class="c c-matched">matched</span> oras-decomp compiles the function from C++ to the game's exact bytes (for a field or vtable: used by such a function).<br>
-<span class="c c-verified">verified</span> the eonRS Atlas verified the entry statically (STATIC_VERIFIED) or in the running game (RUNTIME_VERIFIED).<br>
-<span class="c c-guessed">guessed</span> a layout or address in oras-decomp's headers that no matched function proves yet.</p>
-<p>Confidence is about the address, offset and size. Most names are placeholders (<code>f_DllBattle_0001BC48</code>, <code>sub_…</code>, <code>Unk_…</code>);
-candidate names from other projects are marked in the description.</p>
-<h2>Addresses</h2>
-<p><b>code.bin</b> entries are virtual addresses (code.bin starts at <code>0x00100000</code>). <b>CRO</b> entries (<code>DllBattle</code>, <code>DllField</code>, …) are offsets in the
-module file: add the base the CRO was loaded at. The OR column is blank when no Omega Ruby address is known; ≠ marks code that differs between the games.
-Function sizes include the literal pool.</p>
-<h2>Use it</h2>
-<p>The same data is in <code>include/oras_mappings.h</code> (C macros) and <a href="mappings.json">mappings.json</a>.
-<code>examples/luma-shiny</code> builds a Luma3DS <code>code.ips</code> from the header.
-To make mods without writing code, see <a href="modding.md">the modding guide</a>: code patches can name any code.bin entry here.</p>
-"""
-    (docs / "index.html").write_text(page("Mappings", "", index, present), encoding="utf-8")
-
-    for tid, title, blurb in TOPICS:
-        if tid not in present:
-            continue
         trs = []
         for r in by_topic[tid]:
-            name = html.escape(r["name"])
-            sym = html.escape(r["symbol"] or "")
             s = " ".join([r["name"], r["symbol"] or "", r["module"], r["desc"],
                           f"{r['as_addr']:08x}" if r["as_addr"] is not None else "",
                           f"{r['or_addr']:08x}" if r["or_addr"] is not None else ""]).lower()
             trs.append(
                 f'<tr data-k="{r["kind"]}" data-c="{r["confidence"]}" data-s="{html.escape(s)}">'
-                f'<td class="mono name" title="{sym}">{name}</td><td>{r["kind"]}</td><td class="mono">{fmt_addr(r, "as")}</td>'
+                f'<td class="mono name" title="{html.escape(r["symbol"] or "")}">{html.escape(r["name"])}</td><td>{r["kind"]}</td><td class="mono">{fmt_addr(r, "as")}</td>'
                 f'<td class="mono">{fmt_addr(r, "or")}</td><td class="mono">{("0x%X" % r["size"]) if r["size"] else "—"}</td>'
                 f'<td>{html.escape(r["module"])}</td><td><span class="c c-{r["confidence"]}">{r["confidence"]}</span></td>'
                 f'<td class="desc">{html.escape(r["desc"])}</td></tr>')
-        body = f"""<h1>{html.escape(title)}</h1><p class="lead">{html.escape(blurb)}</p>
+        body = f"""<p><a href="internals.html">← Decomp internals</a></p><h1>{html.escape(title)} internals</h1><p class="lead">{html.escape(blurb)}</p>
 <div class="tools"><input id="q" placeholder="Filter by name, address, module, description" autofocus>
 <select id="k"><option value="">All kinds</option><option>function</option><option>global</option><option>field</option></select>
 <select id="c"><option value="">All confidence</option><option>matched</option><option>verified</option><option>guessed</option></select>
 <span class="count" id="n"></span></div>
-<table><thead><tr><th>Name</th><th>Kind</th><th>AS</th><th>OR</th><th>Size</th><th>Module</th><th>Confidence</th><th>Description</th></tr></thead>
+<table class="f"><thead><tr><th>Name</th><th>Kind</th><th>AS</th><th>OR</th><th>Size</th><th>Module</th><th>Confidence</th><th>Description</th></tr></thead>
 <tbody>{''.join(trs)}</tbody></table><script src="table.js"></script>"""
-        (docs / f"{tid}.html").write_text(page(title, tid, body, present), encoding="utf-8")
+        (docs / f"internals-{tid}.html").write_text(page(f"{title} internals", "internals", body), encoding="utf-8")
+    conf = Counter(r["confidence"] for r in rows)
+    body = f"""<h1>Decomp internals</h1>
+<p class="lead">Everything else the decompilation and the Atlas know: placeholder-named functions (<code>f_…</code>, <code>sub_…</code>),
+machine-code clones and thunks, small accessors, vtables and struct field offsets. Useful when you read disassembly or work on
+oras-decomp; most mods never need it. {len(rows)} entries: {conf['matched']} matched, {conf['verified']} verified, {conf['guessed']} guessed.</p>
+<div class="cards">{''.join(cards)}</div>
+<h2>Confidence</h2>
+<p><span class="c c-matched">matched</span> oras-decomp compiles the function from C++ to the game's exact bytes (for a field or vtable: used by such a function).<br>
+<span class="c c-verified">verified</span> the eonRS Atlas verified the entry statically or in the running game.<br>
+<span class="c c-guessed">guessed</span> a layout or address in oras-decomp's headers that no matched function proves yet.</p>
+<p>CRO entries are offsets in the module file: add the base the CRO was loaded at. Function sizes include the literal pool.
+All of it is also in <a href="mappings.json">mappings.json</a> and <code>include/oras_mappings.h</code>.</p>"""
+    (docs / "internals.html").write_text(page("Decomp internals", "internals", body), encoding="utf-8")
+
+
+def write_site(rows, struct_summary, docs, schema):
+    docs.mkdir(parents=True, exist_ok=True)
+    for old in docs.glob("*.html"):
+        old.unlink()
+    (docs / "style.css").write_text(CSS.strip() + "\n", encoding="utf-8")
+    (docs / "table.js").write_text(JS.strip() + "\n", encoding="utf-8")
+    (docs / ".nojekyll").write_text("", encoding="utf-8")
+    useful = defaultdict(list)
+    internals = []
+    for r in rows:
+        if r.get("area"):
+            useful[r["area"]].append(r)
+        else:
+            internals.append(r)
+    for aid, title, blurb in AREAS:
+        useful[aid].sort(key=lambda r: (r["module"] != "code.bin", humanize(r["name"]).lower()))
+        write_area(docs, aid, title, blurb, useful[aid])
+    write_data_page(docs, schema)
+    write_internals(docs, internals)
+
+    n_fields = sum(len(t["fields"]) for t in schema["tables"])
+    cards = "".join(
+        f'<a class="card" href="{aid}.html"><b>{html.escape(title)}</b><span>{html.escape(blurb)}</span>'
+        f'<div class="n">{len(useful[aid])}</div><span>{sum(r["module"] == "code.bin" for r in useful[aid])} patchable in code.bin</span></a>'
+        for aid, title, blurb in AREAS)
+    index = f"""<h1>Mod Pokémon Alpha Sapphire &amp; Omega Ruby</h1>
+<p class="lead">oras-modkit builds Luma3DS mods for AS/OR v1.4 from small TOML files: change Pokémon, moves, items, trainers,
+wild encounters and text, swap in your own files, or patch the game's code. It reads your own game dump; nothing of the game is
+in this project.</p>
+<div class="cards">
+<a class="card" href="{MODDING_URL}"><b>1. The modding guide</b><span>Install, the mod format, building, putting the result on your SD card.</span></a>
+<a class="card" href="data.html"><b>2. Game data you can edit</b><span>{len(schema['tables'])} tables, {n_fields} named fields and the text files: no code needed.</span></a>
+<a class="card" href="#functions"><b>3. Game functions</b><span>{sum(len(v) for v in useful.values())} named functions to patch or hook from code/*.toml.</span></a>
+</div>
+<h2>A whole mod in two files</h2>
+<pre><code># mods/torchic-buff/mod.toml
+id = "torchic-buff"
+name = "Torchic buff"
+version = "1.0.0"
+game = "both"
+
+# mods/torchic-buff/data/pokemon.toml
+[pokemon.Torchic]
+base_speed = 70
+ability2 = "Speed Boost"</code></pre>
+<pre><code>oras-mod build --game "Alpha Sapphire.3ds" --update "v1.4 update.cia" --mods mods/ --out build/</code></pre>
+<p>Copy <code>build/luma</code> to the SD card and turn on <b>Enable game patching</b> in the Luma3DS menu.</p>
+<h2 id="functions">Game functions</h2>
+<p>Named functions, grouped by what they do. Use a name as the <code>target</code> of a code patch and the kit picks the
+Alpha Sapphire or Omega Ruby address for you.</p>
+<div class="cards">{cards}</div>
+<p class="muted">Looking for <code>f_…</code> functions, vtables or struct offsets? They are on the <a href="internals.html">decomp internals</a> pages
+({len(internals)} entries). The C header <code>include/oras_mappings.h</code> and <a href="mappings.json">mappings.json</a> have everything.</p>"""
+    (docs / "index.html").write_text(page("ORAS modding", "index", index), encoding="utf-8")
 
 
 def main():
@@ -633,6 +829,9 @@ def main():
     args = ap.parse_args()
 
     rows, structs, skipped = build(args.atlas, args.decomp, args.include_bulk)
+    for r in rows:
+        r["area"] = modder_area(r)
+    print("modder functions:", dict(Counter(r["area"] for r in rows if r["area"])))
     by = defaultdict(Counter)
     for r in rows:
         by[r["topic"]][r["kind"]] += 1
@@ -656,7 +855,8 @@ def main():
     (ROOT / "data").mkdir(exist_ok=True)
     text = json.dumps(payload, indent=1, ensure_ascii=False)
     (ROOT / "data" / "mappings.json").write_text(text + "\n", encoding="utf-8")
-    write_site(rows, structs, ROOT / "docs", by)
+    schema = json.loads((ROOT / "data" / "schema.json").read_text(encoding="utf-8"))
+    write_site(rows, structs, ROOT / "docs", schema)
     (ROOT / "docs" / "mappings.json").write_text(text + "\n", encoding="utf-8")
     write_header(rows, ROOT / "include" / "oras_mappings.h")
 

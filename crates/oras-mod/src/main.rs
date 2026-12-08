@@ -52,6 +52,8 @@ enum Cmd {
         #[arg(long, default_value = "en")]
         language: String,
     },
+    /// Print what data mods can edit, as JSON (used by tools/generate.py).
+    Schema,
     /// Check mod folders (manifest, order, dependencies) without the game.
     Check {
         #[arg(long)]
@@ -108,6 +110,10 @@ fn run(cli: Cli) -> oras_modkit::Result<()> {
             for i in from..(from + count).min(t.lines.len()) {
                 println!("{i}: {}", t.get(i).unwrap_or_default());
             }
+            Ok(())
+        }
+        Cmd::Schema => {
+            println!("{}", serde_json::to_string_pretty(&oras_modkit::tables::schema()).unwrap());
             Ok(())
         }
         Cmd::Check { mods } => {

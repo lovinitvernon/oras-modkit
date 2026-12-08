@@ -286,3 +286,11 @@ fn repository_has_no_game_files() {
     walk(&root, &mut bad, &banned_ext);
     assert!(bad.is_empty(), "game-like files in the repository: {bad:?}");
 }
+
+/// data/schema.json (read by the site generator) must match the tables in the code.
+#[test]
+fn schema_json_is_current() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/schema.json");
+    let on_disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(on_disk, oras_modkit::tables::schema(), "run: oras-mod schema > data/schema.json");
+}

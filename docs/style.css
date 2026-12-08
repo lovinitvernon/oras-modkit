@@ -16,4 +16,5 @@ td.name{white-space:normal;word-break:break-all;min-width:160px;max-width:280px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:18px 0}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;text-decoration:none;color:var(--fg)}.card:hover{border-color:var(--acc)}
 .card b{display:block;font-size:16px}.card span{color:var(--mute);font-size:13px}.card .n{font-size:22px;font-weight:650;margin-top:6px}
+pre{background:color-mix(in srgb,var(--line) 45%,transparent);padding:10px 14px;border-radius:8px;overflow:auto;max-width:820px}
 .muted{color:var(--mute)}footer{padding:20px 24px;color:var(--mute);font-size:12.5px;border-top:1px solid var(--line);margin-top:24px}
