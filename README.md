@@ -1,5 +1,5 @@
 # oras-modkit
-
+[discord](https://discord.gg/ZtCZ435WhP)
 Tools to mod Pokémon Alpha Sapphire (AS) and Omega Ruby (OR) **v1.4** from your own game
 dump. This repository holds no game files, bytes or assets, and nothing here needs them
 except at the moment you build: they are read from your dump.
