@@ -1,0 +1,19 @@
+name: Report a mod
+description: A listed mod carries the game's files, unlocks paid content, or is harmful.
+title: "Report mod: "
+labels: ["report-mod"]
+body:
+  - type: input
+    id: mod
+    attributes:
+      label: Mod
+      description: Its name or id, or its repository.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What is wrong
+      description: What the mod contains or does. Do not attach or paste game files.
+    validations:
+      required: true

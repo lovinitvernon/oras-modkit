@@ -1,0 +1,41 @@
+name: Submit a mod
+description: List your mod on the community Mods page.
+title: "Submit mod: "
+labels: ["submit-mod"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Your mod must be in a **public GitHub repository** with a **release** that has the mod's `.zip` attached
+        (`mod.toml` at the root of the zip or in its one top folder, with `id`, `name`, `author`, `version`, `game` and `type`).
+        A check runs on this issue and answers within a minute or so. There is no review step: a good submission is listed at once,
+        and the list follows your latest release from then on.
+  - type: input
+    id: repository
+    attributes:
+      label: Repository
+      description: owner/name or the repository's URL.
+      placeholder: you/my-oras-mod
+    validations:
+      required: true
+  - type: input
+    id: asset
+    attributes:
+      label: Asset pattern (optional)
+      description: Only if the release has several .zip files, e.g. `my-mod-*.zip`.
+  - type: input
+    id: tag_prefix
+    attributes:
+      label: Tag prefix (optional)
+      description: Only if the repository releases several mods under different tags, e.g. `my-mod-v`.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The mod contains no game files, game text, game code or assets, only my own files and .bps patches.
+          required: true
+        - label: I made this mod or have the right to share it, and it does not unlock paid content.
+          required: true
+        - label: I understand the list is not reviewed and players see warnings for what the mod can do.
+          required: true

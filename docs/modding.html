@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modding Pokémon Alpha Sapphire / Omega Ruby v1.4 with oras-modkit · oras-modkit</title><link rel="stylesheet" href="style.css"></head>
+<body><header><a class="home" href="index.html">oras-modkit</a><nav><a href="index.html">Start</a> <a href="mods.html">Mods</a> <a href="modding.html" class=on>Modding guide</a> <a href="data.html">Game data</a> <a href="functions.html">Functions</a> <a href="host.html">Host guide</a> <a href="contributing.html">Contributing</a> <a href="internals.html">Decomp internals</a></nav></header>
+<main><article class="guide"><h1 id="modding-pokémon-alpha-sapphire--omega-ruby-v14-with-oras-modkit">Modding Pokémon Alpha Sapphire / Omega Ruby v1.4 with oras-modkit</h1>
+<p>A mod is a folder. <code>oras-mod build</code> reads your own game, applies every enabled mod in load order, and writes a folder for Luma3DS's game patching (LayeredFS). Mods contain your changes only. They never contain the game's files.</p>
+<pre><code class="">my-mod/
+  mod.toml          required
+  data/*.toml       edits to game tables and text
+  assets/...        replacement files by RomFS path, or .bps patches
+  code/*.toml       code.bin patches</code></pre>
+<h2 id="building">Building</h2>
+<p>You need a decrypted dump of your own cartridge or eShop copy (<code>.3ds</code>, <code>.cci</code> or <code>.cia</code>; decrypt it with GodMode9) and the v1.4 update CIA. Then run:</p>
+<pre><code class="sh">oras-mod build --game &quot;Alpha Sapphire.3ds&quot; --update &quot;v1.4 update.cia&quot; --mods mods/ --out build/</code></pre>
+<p>Copy <code>build/luma</code> to the root of the SD card. Hold SELECT while the 3DS starts, turn on <b>Enable game patching</b> in the Luma3DS menu, then start the game. The output is laid out as:</p>
+<pre><code class="">build/luma/titles/000400000011C500/romfs/a/1/9/5   (changed RomFS files only)
+build/luma/titles/000400000011C500/code.ips        (if a mod patches code)
+build/build-report.json                            (mods, conflicts, files written)</code></pre>
+<p>The title is <code>000400000011C500</code> for Alpha Sapphire and <code>000400000011C400</code> for Omega Ruby. The game you give decides which one: the tool checks the SHA-256 of <code>code.bin</code> against v1.4.</p>
+<p><code>--game</code> can also be a folder of extracted files (<code>exefs/code.bin</code>, <code>exheader.bin</code>, <code>romfs/</code>). Add <code>--deny-conflicts</code> to stop on a conflict instead of letting the later mod win. <code>oras-mod check --mods mods/</code> validates manifests and order without the game. To find a line to edit, use <code>oras-mod text --game ... --update ... game 14 50 5</code>.</p>
+<h2 id="modtoml">mod.toml</h2>
+<pre><code class="toml">id = &quot;torchic-buff&quot;          # letters, digits, - and _; unique
+name = &quot;Torchic buff&quot;
+author = &quot;you&quot;
+version = &quot;1.0.0&quot;
+game = &quot;both&quot;                # as, or, or both
+type = &quot;data&quot;                # data, assets, code, or a list: [&quot;data&quot;, &quot;assets&quot;]
+load_order = 10              # lower loads first; ties go by id
+dependencies = [&quot;base-fixes&quot;]  # must be present, enabled, and load earlier
+enabled = true               # optional, default true
+language = &quot;en&quot;              # names and text: en, fr, it, de, es, ko, ja, ja-kanji
+description = &quot;...&quot;          # optional</code></pre>
+<p><code>type</code> says which folders the mod uses: <code>data</code> for <code>data/*.toml</code>, <code>assets</code> for <code>assets/</code>, <code>code</code> for <code>code/*.toml</code>. It is optional here, but a mod with a folder its <code>type</code> leaves out is an error. The eonRS launcher requires <code>type</code>: it shows data and asset mods as ready and code mods as needing its runtime, so declare it if the mod should also load there.</p>
+<h2 id="datatoml">data/*.toml</h2>
+<p>Each file holds sections of <code>[kind.key]</code>. Keys and values take names from your game's text in the mod's language (<code>torchic</code>, <code>&quot;Speed Boost&quot;</code>, <code>&quot;Rare Candy&quot;</code>) or numbers. Case, spaces and punctuation are ignored, so <code>mr-mime</code> finds Mr. Mime. Names are always read from the <i>original</i> text, so a mod that renames a move does not break another mod that names it.</p>
+<h3 id="pokémon-pokemonltspeciesgt">Pokémon: <code>[pokemon.&lt;species&gt;]</code></h3>
+<p><code>&lt;species&gt;</code> is a name or number. <code>&lt;species&gt;#&lt;form&gt;</code> selects a form, for example <code>[pokemon.&quot;deoxys#1&quot;]</code>.</p>
+<table><thead><tr><th>field</th><th>range</th></tr></thead><tbody><tr><td><code>base_hp</code>, <code>base_atk</code>, <code>base_def</code>, <code>base_spe</code>, <code>base_spa</code>, <code>base_spd</code> (<code>base_speed</code>, <code>base_attack</code>, … also work)</td><td>0–255</td></tr><tr><td><code>type1</code>, <code>type2</code></td><td>type name</td></tr><tr><td><code>ability1</code>, <code>ability2</code>, <code>ability_hidden</code></td><td>ability name</td></tr><tr><td><code>item1</code>, <code>item2</code>, <code>item3</code></td><td>held item (50 %, 5 %, 1 %)</td></tr><tr><td><code>catch_rate</code>, <code>evo_stage</code>, <code>gender</code> (<code>gender_ratio</code>), <code>hatch_cycles</code>, <code>base_friendship</code>, <code>exp_growth</code>, <code>egg_group1</code>, <code>egg_group2</code>, <code>escape_rate</code>, <code>form_count</code></td><td>0–255</td></tr><tr><td><code>ev_hp</code> … <code>ev_spd</code></td><td>0–3</td></tr><tr><td><code>color</code></td><td>0–63</td></tr><tr><td><code>base_exp</code>, <code>height</code>, <code>weight</code></td><td>0–65535</td></tr><tr><td><code>tmhm</code>, <code>type_tutors</code>, <code>special_tutors</code></td><td>list of bit numbers, replaces the whole set</td></tr><tr><td><code>learnset</code></td><td>list of <code>{ level, move }</code>: replaces the whole level-up list</td></tr><tr><td><code>evolutions</code></td><td>list of up to 8 <code>{ method, species, level / item / move / argument }</code></td></tr></tbody></table>
+<pre><code class="toml">[pokemon.torchic]
+base_speed = 70
+ability2 = &quot;Speed Boost&quot;
+learnset = [{ level = 1, move = &quot;Scratch&quot; }, { level = 9, move = &quot;Double Kick&quot; }]</code></pre>
+<h3 id="moves-moveltmovegt">Moves: <code>[move.&lt;move&gt;]</code></h3>
+<p><code>type</code>, <code>quality</code>, <code>category</code>, <code>power</code>, <code>accuracy</code>, <code>pp</code>, <code>priority</code>, <code>hit_min</code>, <code>hit_max</code>, <code>inflict</code>, <code>inflict_chance</code>, <code>inflict_duration</code>, <code>turn_min</code>, <code>turn_max</code>, <code>crit_stage</code>, <code>flinch</code>, <code>effect</code>, <code>recoil</code>, <code>healing</code>, <code>target</code>, <code>stat1</code>–<code>stat3</code>, <code>stat1_stage</code>–<code>stat3_stage</code>, <code>stat1_chance</code>–<code>stat3_chance</code>, <code>flags</code>.</p>
+<h3 id="items-itemltitemgt">Items: <code>[item.&lt;item&gt;]</code></h3>
+<p><code>price</code> (in money, a multiple of 10), <code>held_effect</code>, <code>held_argument</code>, <code>natural_gift_effect</code>, <code>fling_effect</code>, <code>fling_power</code>, <code>natural_gift_power</code>, <code>packed</code>, <code>effect_field</code>, <code>effect_battle</code>, <code>sort_index</code>, <code>cure_inflict</code>, <code>ev_hp</code> … <code>ev_spd</code>, <code>heal_amount</code>, <code>pp_gain</code>, <code>friendship1</code>–<code>friendship3</code>.</p>
+<h3 id="trainers-trainerltnumbergt">Trainers: <code>[trainer.&lt;number&gt;]</code></h3>
+<p><code>class</code>, <code>battle_type</code>, <code>item1</code>–<code>item4</code>, <code>ai</code>, <code>healer</code>, <code>money</code>, <code>prize</code>, and <code>team</code>, a list of 1–6 <code>{ species, level, form, iv, ability, gender, item, moves = [...] }</code>. Whether the team stores items and moves follows the list: give <code>item</code> or <code>moves</code> to any member and the trainer stores them for all of them.</p>
+<h3 id="wild-encounters-encounterltzonegt">Wild encounters: <code>[encounter.&lt;zone&gt;]</code></h3>
+<p>Give a whole group, in slot order, as <code>{ species, min, max, form }</code> (<code>species = 0</code> or <code>&quot;none&quot;</code> leaves a slot empty):</p>
+<table><thead><tr><th>group</th><th>slots</th></tr></thead><tbody><tr><td><code>grass</code>, <code>tall_grass</code></td><td>12</td></tr><tr><td><code>swarm</code>, <code>old_rod</code>, <code>good_rod</code>, <code>super_rod</code></td><td>3</td></tr><tr><td><code>surf</code>, <code>rock_smash</code>, <code>horde1</code>, <code>horde2</code>, <code>horde3</code></td><td>5</td></tr></tbody></table>
+<p>Only zones that already have wild Pokémon can be edited (150 zones in v1.4). The tool also updates the game's second copy of the table, and refuses a zone whose two copies differ.</p>
+<h3 id="text-textgameltfilegt-and-textstoryltfilegt">Text: <code>[text.game.&lt;file&gt;]</code> and <code>[text.story.&lt;file&gt;]</code></h3>
+<p>The keys are line numbers. Game text is <code>a/0/7/x</code> and story text is <code>a/0/8/x</code> of the mod's language. Useful game text files:</p>
+<table><thead><tr><th>file</th><th>holds</th></tr></thead><tbody><tr><td>14 / 16</td><td>move names / descriptions</td></tr><tr><td>18</td><td>type names</td></tr><tr><td>21 / 22</td><td>trainer classes / names</td></tr><tr><td>37</td><td>ability names</td></tr><tr><td>98</td><td>species names</td></tr><tr><td>114 / 117</td><td>item names / descriptions</td></tr></tbody></table>
+<p>Escapes: <code>\n</code> new line, <code>\r</code>, <code>\c</code>, <code>\\</code>, <code>\[</code>. <code>[VAR XXXX(YYYY,…)]</code> is a text variable (hex), and <code>[RAW XXXX]</code> is any other character code. <code>oras-mod text</code> prints lines in this form, so you can copy and edit them.</p>
+<pre><code class="toml">[text.game.14]
+52 = &quot;Cinder&quot;</code></pre>
+<h2 id="assets">assets/</h2>
+<p>Files under <code>assets/</code> replace the RomFS file at the same path: <code>assets/a/0/1/2</code> replaces <code>a/0/1/2</code>. A new path adds a file. A file ending in <code>.bps</code> is a BPS patch against the <b>original</b> file at the path without <code>.bps</code>. Its source CRC must match your game.</p>
+<p>The tool refuses any mod with an asset whose bytes equal a file of the game. It checks the same path and every file of the same size. Distribute changes to game files as <code>.bps</code> patches.</p>
+<h2 id="codetoml">code/*.toml</h2>
+<p>Patches to code.bin, written to <code>code.ips</code>. Luma3DS patches code.bin only, so functions in a CRO (<code>DllBattle</code>, <code>DllField</code>, …) cannot be patched this way.</p>
+<pre><code class="toml">game_version = &quot;1.4&quot;         # optional: refuse other versions
+code_sha256 = &quot;...&quot;          # optional: refuse any code.bin but this one
+
+[[patch]]
+target = &quot;kIsShiny&quot;          # a name or symbol from the mappings site
+replace = &quot;01 00 A0 E3 1E FF 2F E1&quot;   # your bytes: mov r0, #1; bx lr
+original_sha256 = &quot;...&quot;      # optional: SHA-256 of the bytes you replace
+
+[[blob]]                     # your own code, placed in a cave
+name = &quot;my_hook&quot;
+file = &quot;my_hook.bin&quot;         # in code/, assembled for the cave address
+at = &quot;kSomeFunctionYouDisabled&quot;   # or address = 0x..., as_address / or_address
+
+[[patch]]
+target = &quot;kSomething&quot;
+hook = &quot;my_hook&quot;             # writes an ARM branch to the blob
+kind = &quot;bl&quot;                  # b (default) or bl</code></pre>
+<p>A target by name gets the AS or OR address from the mappings, depending on your game. A patch longer than the target function, a patch outside <code>.text</code>, a hook on a function the mappings list as Thumb, and two patches of one mod that overlap are all errors. Patches from different mods that overlap are conflicts.</p>
+<p>There is no free space in code.bin. A blob needs a cave that you know the game never runs, for example a function your own patch has disabled.</p>
+<h2 id="conflicts">Conflicts</h2>
+<p>Two mods conflict when they set the same field (<code>personal/255/base_spe</code>), the same learnset, text line, encounter group or code bytes, or when one replaces a whole file (<code>assets/</code>) that another edits. Different fields of the same record do not conflict: both apply.</p>
+<p>The later mod in load order wins. Each conflict is printed and listed in <code>build-report.json</code>. With <code>--deny-conflicts</code> the build stops at the first one instead.</p>
+<h2 id="sharing-your-mod">Sharing your mod</h2>
+<ol><li>Put the mod in a <b>public GitHub repository</b>.</li><li>Zip the mod folder (<code>mod.toml</code> at the root of the zip, or in its one top folder) and attach the zip to a <b>release</b>. Never include a game file: use a <code>.bps</code> patch instead.</li><li>Fill in the <a href="https://github.com/lovinitvernon/oras-modkit/issues/new?template=submit-mod.yml">Submit a mod</a> form. A check answers within a minute, and the mod appears on the <a href="https://lovinitvernon.github.io/oras-modkit/mods.html">Mods page</a>. New releases are picked up within the hour.</li></ol>
+<p>See <a href="https://github.com/lovinitvernon/oras-modkit/blob/main/hub/README.md">hub/README.md</a> for the rules and the warnings players see.</p>
+<h2 id="using-it-from-rust">Using it from Rust</h2>
+<pre><code class="rust">let game = oras_modkit::GameFiles::open(base.as_ref(), Some(update.as_ref()))?;
+let (mods, _skipped) = oras_modkit::discover(mods_dir.as_ref(), game.game)?;
+let report = oras_modkit::build(&amp;game, &amp;mods, out.as_ref(), Default::default())?;</code></pre>
+<p>For finer control, <code>Workspace::apply_mod</code> applies one mod at a time and <code>Workspace::write</code> writes the output.</p><p class="edit"><a href="https://github.com/lovinitvernon/oras-modkit/edit/main/docs/modding.md">Edit this page on GitHub</a> · <a href="contributing.html">How to contribute</a></p></article></main>
+<footer>Generated by tools/generate.py from the eonRS Atlas, oras-decomp, the mod kit's own table definitions and the guides in docs/*.md.
+Names, addresses and sizes only: no game code, data or assets. Something wrong? <a href="contributing.html">Fix it</a>.
+Pokémon is a trademark of Nintendo, Creatures and GAME FREAK; this project is not affiliated with them.</footer></body></html>

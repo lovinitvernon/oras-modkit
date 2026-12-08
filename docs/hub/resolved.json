@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "warnings": {
+  "patches_code": "It patches the game's code (code/).",
+  "custom_code": "It carries its own machine code (a blob in code/) that runs on your 3DS.",
+  "replaces_files": "It replaces game files or adds files (assets/).",
+  "no_license": "Its repository names no licence.",
+  "new_repo": "Its repository or its owner's account is less than 30 days old."
+ },
+ "mods": [],
+ "updated": "2026-12-08T03:53:34Z"
+}

@@ -16,6 +16,13 @@ except at the moment you build: they are read from your dump.
 4. **Examples**: [`examples/mods/torchic-buff`](examples/mods/torchic-buff) (stats and
    learnset) and [`examples/mods/ember-rename`](examples/mods/ember-rename) (text), plus
    [`examples/luma-shiny`](examples/luma-shiny), a C program using the header.
+5. **Community mods**: a list of mods others have shared, on the
+   [Mods page](https://lovinitvernon.github.io/oras-modkit/mods.html). Submit yours with the
+   [Submit a mod](https://github.com/lovinitvernon/oras-modkit/issues/new?template=submit-mod.yml)
+   form; see [hub/README.md](hub/README.md).
+
+The site's guides are community-managed: see [docs/contributing.md](docs/contributing.md).
+Building a launcher or runtime that loads these mods? See [docs/host.md](docs/host.md).
 
 ## Build and use
 
@@ -35,8 +42,11 @@ Cargo fetches it.
 |---|---|
 | `crates/oras-modkit` | library: RomFS reader, GARC, LZ11, text, tables, mods, build |
 | `crates/oras-mod` | the `oras-mod` command |
-| `tools/generate.py` | builds `data/mappings.json`, `docs/*.html` and `include/oras_mappings.h` |
-| `docs/` | GitHub Pages site (Settings → Pages → `main` / `docs`) and `modding.md` |
+| `tools/generate.py` | builds `data/mappings.json`, `docs/*.html` (including the guides from `docs/*.md`) and `include/oras_mappings.h` |
+| `tools/hub.py` | the community mod list: resolves `hub/mods.json` into `docs/hub/resolved.json`, checks submissions |
+| `hub/` | the list of community mods and how it works |
+| `.github/` | the Submit / Report forms and the hub Actions |
+| `docs/` | GitHub Pages site (Settings → Pages → `main` / `docs`); the guides `modding.md`, `host.md`, `contributing.md` |
 | `examples/` | example mods and the C header example |
 
 ## Tests

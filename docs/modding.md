@@ -202,6 +202,17 @@ another edits. Different fields of the same record do not conflict: both apply.
 The later mod in load order wins. Each conflict is printed and listed in
 `build-report.json`. With `--deny-conflicts` the build stops at the first one instead.
 
+## Sharing your mod
+
+1. Put the mod in a **public GitHub repository**.
+2. Zip the mod folder (`mod.toml` at the root of the zip, or in its one top folder) and attach
+   the zip to a **release**. Never include a game file: use a `.bps` patch instead.
+3. Fill in the [Submit a mod](https://github.com/lovinitvernon/oras-modkit/issues/new?template=submit-mod.yml)
+   form. A check answers within a minute, and the mod appears on the
+   [Mods page](https://lovinitvernon.github.io/oras-modkit/mods.html). New releases are picked up within the hour.
+
+See [hub/README.md](../hub/README.md) for the rules and the warnings players see.
+
 ## Using it from Rust
 
 ```rust

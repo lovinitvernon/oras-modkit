@@ -1,0 +1,35 @@
+# Reads each listed repository's latest release and updates docs/hub/resolved.json.
+name: Hub resolve
+on:
+  schedule:
+    - cron: "17 * * * *"   # every hour
+  push:
+    branches: [main]
+    paths: ["hub/mods.json", "tools/hub.py"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hub
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -I tools/hub.py selftest
+      - run: python -I tools/hub.py resolve
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Commit resolved.json
+        run: |
+          if git diff --quiet -- docs/hub/resolved.json; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/hub/resolved.json
+          git commit -m "Hub: update resolved.json"
+          git pull --rebase origin main
+          git push origin HEAD:main
