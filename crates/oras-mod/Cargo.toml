@@ -1,0 +1,14 @@
+[package]
+name = "oras-mod"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line mod builder for Pokémon ORAS v1.4."
+
+[[bin]]
+name = "oras-mod"
+path = "src/main.rs"
+
+[dependencies]
+oras-modkit.workspace = true
+clap.workspace = true

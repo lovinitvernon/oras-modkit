@@ -1,0 +1,12 @@
+# [text.game.<file>] edits the game text GARC of the mod's language (a/0/7/3 for English);
+# [text.story.<file>] the story text (a/0/8/1). Keys are line numbers.
+#   \n  new line    \  backslash    \[  bracket    [VAR XXXX(YYYY)]  text variable
+
+[text.game.14]           # move names
+52 = "Cinder"
+
+[text.game.16]           # move descriptions
+52 = "The target is pelted with hot cinders.\nThis may also leave the target with a burn."
+
+# The move itself keeps its index: other mods still name it "Ember", because names come
+# from the original text.

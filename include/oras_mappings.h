@@ -3342,7 +3342,7 @@
 #define ORAS_UNK_DLLUSSHRINE_VTABLE_00001074_VTABLE_CONF ORAS_GUESSED
 
 /* ======================================================================
- * Party & Pokémon data
+ * Pokémon data
  * ====================================================================== */
 /* code.bin function: kDataAccessorInitialize - Stores r2 to [r0+4], r1 to [r0+8], byte 1 to [r0+0xC] and byte 0 to [r0+0xD], then sets r3 = 0 and r12 = 1 bef */
 #define ORAS_KDATAACCESSORINITIALIZE_AS 0x0012C2BCu

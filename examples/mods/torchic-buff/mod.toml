@@ -1,0 +1,7 @@
+id = "torchic-buff"
+name = "Torchic buff"
+author = "oras-modkit examples"
+version = "1.0.0"
+game = "both"
+load_order = 10
+description = "Faster Torchic with Double Kick and Flame Charge early."

@@ -37,7 +37,7 @@ CONF_RANK = {"matched": 0, "verified": 1, "guessed": 2}
 TOPICS = [
     ("battle", "Battle", "Battle engine, battle UI and battle facilities."),
     ("field", "Field", "Overworld: map, player, field events, camera, areas."),
-    ("party", "Party & Pokémon data", "Party list, boxes, summary, Pokédex, moves, Pokémon objects."),
+    ("party", "Pokémon data", "Party list, boxes, summary, Pokédex, Pokémon objects and their data."),
     ("items", "Items", "Bag, berries, Pokéblock case."),
     ("save", "Save data", "Saving, battle video and photo saving."),
     ("text", "Text", "Message windows, text and number input, language."),
@@ -428,6 +428,14 @@ def build(atlas_dir, decomp, include_bulk):
                       (f"; {one_line(sdesc, 110)}" if sdesc else "."),
                  sources=["oras-decomp"]))
 
+    modes = {}
+    with open(cfg / "as-v1.4" / "functions.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            modes[(row["module"], int(row["start"], 16))] = row["mode"]
+    for e in entries.values():
+        if e["kind"] == "function" and e.get("as_addr") is not None:
+            e["mode"] = modes.get((e["module"], e["as_addr"]))
+
     rows = sorted(entries.values(), key=lambda e: (TOPIC_IDS.index(e["topic"]), e["kind"] != "function",
                                                    e["module"] != "code.bin", e["module"], e.get("as_addr") or 0,
                                                    e.get("struct") or "", e.get("offset") or 0))
@@ -585,7 +593,8 @@ module file: add the base the CRO was loaded at. The OR column is blank when no 
 Function sizes include the literal pool.</p>
 <h2>Use it</h2>
 <p>The same data is in <code>include/oras_mappings.h</code> (C macros) and <a href="mappings.json">mappings.json</a>.
-<code>examples/luma-patch</code> builds a Luma3DS <code>code.ips</code> from the header.</p>
+<code>examples/luma-shiny</code> builds a Luma3DS <code>code.ips</code> from the header.
+To make mods without writing code, see <a href="modding.md">the modding guide</a>: code patches can name any code.bin entry here.</p>
 """
     (docs / "index.html").write_text(page("Mappings", "", index, present), encoding="utf-8")
 

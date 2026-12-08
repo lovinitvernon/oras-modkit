@@ -1,0 +1,8 @@
+id = "ember-rename"
+name = "Ember is Cinder"
+author = "oras-modkit examples"
+version = "1.0.0"
+game = "both"
+load_order = 20
+language = "en"
+description = "Renames the move Ember and rewrites its description."

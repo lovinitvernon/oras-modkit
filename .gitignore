@@ -1,4 +1,22 @@
+# build output
+/target/
+/build/
+out/
 examples/*/out/
 examples/*/make_ips
 examples/*/make_ips.exe
 __pycache__/
+
+# never commit game files or anything extracted from them
+*.3ds
+*.cci
+*.cia
+*.cxi
+*.app
+*.garc
+code.bin
+exheader.bin
+exefs/
+romfs/
+luma/
+*.ips

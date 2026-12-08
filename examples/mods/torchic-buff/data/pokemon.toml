@@ -1,0 +1,23 @@
+# Personal data and level-up moves of Torchic (species 255).
+# Names are looked up in your game's English text; numbers work too ([pokemon.255]).
+
+[pokemon.torchic]
+base_speed = 70          # 45 in the game
+ability2 = "Speed Boost"  # second ability slot
+
+# The whole level-up list, in order. Level 1 moves come first.
+learnset = [
+    { level = 1,  move = "Scratch" },
+    { level = 1,  move = "Growl" },
+    { level = 5,  move = "Ember" },
+    { level = 9,  move = "Double Kick" },
+    { level = 12, move = "Sand Attack" },
+    { level = 15, move = "Flame Charge" },
+    { level = 19, move = "Peck" },
+    { level = 23, move = "Quick Attack" },
+    { level = 28, move = "Flame Burst" },
+    { level = 32, move = "Focus Energy" },
+    { level = 37, move = "Slash" },
+    { level = 41, move = "Mirror Move" },
+    { level = 46, move = "Flamethrower" },
+]
