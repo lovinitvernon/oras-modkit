@@ -16,8 +16,17 @@ changing one. If something here is wrong, missing or out of date, fix it.
 2. GitHub makes a fork for you if you need one. Make your change and open a pull request.
 3. Say in a line what you changed and why. Small pull requests are the easiest to merge.
 
-The site is rebuilt from `docs/*.md` with `python -I tools/generate.py`; a maintainer runs it
-after merging, so you only need to change the `.md` file.
+GitHub Pages publishes the committed `docs/` directory on `main`. The Markdown guides
+are the source for their HTML pages. Use the existing generator to refresh the site from
+the checked-in mappings and schema without refreshing the underlying data.
+
+```sh
+python -I tools/generate.py --site-only
+```
+
+Review the HTML diff and commit the generated pages with their sources. The hub Actions
+maintain the community listing separately. Refreshing mappings is a separate change that
+should record the input eonRS and ORAS Decomp revisions.
 
 ## Which file to change
 

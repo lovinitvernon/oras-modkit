@@ -9,6 +9,12 @@
   data/*.toml       edits to game tables and text
   assets/...        replacement files by RomFS path, or .bps patches
   code/*.toml       code.bin patches</code></pre>
+<h2 id="choose-a-host">Choose a host</h2>
+<table><thead><tr><th>Component</th><th>Role and status</th></tr></thead><tbody><tr><td>ORAS ModKit</td><td>Implemented CLI and Rust library. Builds table, text, RomFS asset and supported code.bin patches into Luma3DS output for AS/OR v1.4.</td></tr><tr><td>Native eonRS Player Launcher</td><td>Implemented mod selection, ZIP installation, saved order and RomFS overlays for enabled data and asset mods. Packaged modded play was verified on Alpha Sapphire v1.4.</td></tr><tr><td>Native code mods</td><td>Experimental integration area. Code patches can be built for Luma3DS. Native Play requires a separate hook and does not apply code patches.</td></tr><tr><td>Mod Studio</td><td>Planned authoring, editing, preview and testing workflow using ModKit formats.</td></tr><tr><td>Game Knowledge</td><td>Existing eonRS records and World Atlas evidence describe game behavior and supply verified mapping inputs.</td></tr></tbody></table>
+<p>Follow the <a href="https://github.com/lovinitvernon/eonRS/blob/main/docs/ROADMAP.md">eonRS roadmap</a> for native acceptance and Studio milestones.</p>
+<h2 id="play-with-native-eonrs">Play with native eonRS</h2>
+<p>Use a local native player package with <code>oras-mod.exe</code> beside <code>eonrs-cli.exe</code>. In Launcher <b>Settings</b>, check the mods folder. The default is <code>%LOCALAPPDATA%\eonRS\mods</code>. Add an unpacked mod folder there or drop a trusted ZIP on the <b>Mods</b> page. Enable and order the mods, then select <b>Play</b>. The Launcher builds a RomFS overlay for that launch. Disable the mods and relaunch to play with the base files.</p>
+<p>Try <a href="https://github.com/lovinitvernon/oras-modkit/tree/main/examples/mods/torchic-buff">torchic-buff</a> for a table edit or <a href="https://github.com/lovinitvernon/oras-modkit/tree/main/examples/mods/ember-rename">ember-rename</a> for a text edit.</p>
 <h2 id="building">Building</h2>
 <p>You need a decrypted dump of your own cartridge or eShop copy (<code>.3ds</code>, <code>.cci</code> or <code>.cia</code>; decrypt it with GodMode9) and the v1.4 update CIA. Then run:</p>
 <pre><code class="sh">oras-mod build --game &quot;Alpha Sapphire.3ds&quot; --update &quot;v1.4 update.cia&quot; --mods mods/ --out build/</code></pre>
@@ -26,11 +32,10 @@ version = &quot;1.0.0&quot;
 game = &quot;both&quot;                # as, or, or both
 type = &quot;data&quot;                # data, assets, code, or a list: [&quot;data&quot;, &quot;assets&quot;]
 load_order = 10              # lower loads first; ties go by id
-dependencies = [&quot;base-fixes&quot;]  # must be present, enabled, and load earlier
 enabled = true               # optional, default true
 language = &quot;en&quot;              # names and text: en, fr, it, de, es, ko, ja, ja-kanji
 description = &quot;...&quot;          # optional</code></pre>
-<p><code>type</code> says which folders the mod uses: <code>data</code> for <code>data/*.toml</code>, <code>assets</code> for <code>assets/</code>, <code>code</code> for <code>code/*.toml</code>. It is optional here, but a mod with a folder its <code>type</code> leaves out is an error. The eonRS launcher requires <code>type</code>: it shows data and asset mods as ready and code mods as needing its runtime, so declare it if the mod should also load there.</p>
+<p><code>type</code> says which folders the mod uses: <code>data</code> for <code>data/*.toml</code>, <code>assets</code> for <code>assets/</code>, <code>code</code> for <code>code/*.toml</code>. It is optional here, but a mod with a folder its <code>type</code> leaves out is an error. Declare <code>type</code> explicitly for the native Player Launcher.</p>
 <h2 id="datatoml">data/*.toml</h2>
 <p>Each file holds sections of <code>[kind.key]</code>. Keys and values take names from your game's text in the mod's language (<code>torchic</code>, <code>&quot;Speed Boost&quot;</code>, <code>&quot;Rare Candy&quot;</code>) or numbers. Case, spaces and punctuation are ignored, so <code>mr-mime</code> finds Mr. Mime. Names are always read from the <i>original</i> text, so a mod that renames a move does not break another mod that names it.</p>
 <h3 id="pokémon-pokemonltspeciesgt">Pokémon: <code>[pokemon.&lt;species&gt;]</code></h3>

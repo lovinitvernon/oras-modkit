@@ -12,6 +12,31 @@ my-mod/
   code/*.toml       code.bin patches
 ```
 
+## Choose a host
+
+| Component | Role and status |
+|---|---|
+| ORAS ModKit | Implemented CLI and Rust library. Builds table, text, RomFS asset and supported code.bin patches into Luma3DS output for AS/OR v1.4. |
+| Native eonRS Player Launcher | Implemented mod selection, ZIP installation, saved order and RomFS overlays for enabled data and asset mods. Packaged modded play was verified on Alpha Sapphire v1.4. |
+| Native code mods | Experimental integration area. Code patches can be built for Luma3DS. Native Play requires a separate hook and does not apply code patches. |
+| Mod Studio | Planned authoring, editing, preview and testing workflow using ModKit formats. |
+| Game Knowledge | Existing eonRS records and World Atlas evidence describe game behavior and supply verified mapping inputs. |
+
+Follow the [eonRS roadmap](https://github.com/lovinitvernon/eonRS/blob/main/docs/ROADMAP.md)
+for native acceptance and Studio milestones.
+
+## Play with native eonRS
+
+Use a local native player package with `oras-mod.exe` beside `eonrs-cli.exe`.
+In Launcher **Settings**, check the mods folder. The default is
+`%LOCALAPPDATA%\eonRS\mods`. Add an unpacked mod folder there or drop a trusted
+ZIP on the **Mods** page. Enable and order the mods, then select **Play**.
+The Launcher builds a RomFS overlay for that launch. Disable the mods and
+relaunch to play with the base files.
+
+Try [torchic-buff](../examples/mods/torchic-buff) for a table edit or
+[ember-rename](../examples/mods/ember-rename) for a text edit.
+
 ## Building
 
 You need a decrypted dump of your own cartridge or eShop copy (`.3ds`, `.cci` or `.cia`; decrypt
@@ -48,7 +73,6 @@ version = "1.0.0"
 game = "both"                # as, or, or both
 type = "data"                # data, assets, code, or a list: ["data", "assets"]
 load_order = 10              # lower loads first; ties go by id
-dependencies = ["base-fixes"]  # must be present, enabled, and load earlier
 enabled = true               # optional, default true
 language = "en"              # names and text: en, fr, it, de, es, ko, ja, ja-kanji
 description = "..."          # optional
@@ -56,8 +80,7 @@ description = "..."          # optional
 
 `type` says which folders the mod uses: `data` for `data/*.toml`, `assets` for `assets/`,
 `code` for `code/*.toml`. It is optional here, but a mod with a folder its `type` leaves out
-is an error. The eonRS launcher requires `type`: it shows data and asset mods as ready and
-code mods as needing its runtime, so declare it if the mod should also load there.
+is an error. Declare `type` explicitly for the native Player Launcher.
 
 ## data/*.toml
 

@@ -3,29 +3,13 @@
 <title>ORAS modding · oras-modkit</title><link rel="stylesheet" href="style.css"></head>
 <body><header><a class="home" href="index.html">oras-modkit</a><nav><a href="index.html" class=on>Start</a> <a href="mods.html">Mods</a> <a href="modding.html">Modding guide</a> <a href="data.html">Game data</a> <a href="functions.html">Functions</a> <a href="host.html">Host guide</a> <a href="contributing.html">Contributing</a> <a href="internals.html">Decomp internals</a></nav></header>
 <main><h1>Mod Pokémon Alpha Sapphire &amp; Omega Ruby</h1>
-<p class="lead">oras-modkit builds Luma3DS mods for AS/OR v1.4 from small TOML files: change Pokémon, moves, items, trainers,
-wild encounters and text, swap in your own files, or patch the game's code. It reads your own game dump; nothing of the game is
-in this project.</p>
+<p class="lead">Author ORAS v1.4 mods from your own game dump. Start with the modding guide to choose your host and try an example.</p>
 <div class="cards">
-<a class="card" href="modding.html"><b>1. The modding guide</b><span>Install, the mod format, building, putting the result on your SD card.</span></a>
-<a class="card" href="data.html"><b>2. Game data you can edit</b><span>7 tables, 111 named fields and the text files: no code needed.</span></a>
-<a class="card" href="mods.html"><b>Community mods</b><span>Browse mods others have shared, or submit yours.</span></a>
-<a class="card" href="functions.html"><b>3. Game functions</b><span>242 named functions to patch or hook from code/*.toml.</span></a>
+<a class="card" href="modding.html"><b>Modding guide</b><span>Native eonRS Play, Luma3DS builds, and example mods.</span></a>
+<a class="card" href="data.html"><b>Game data</b><span>7 tables, 111 named fields and text files.</span></a>
+<a class="card" href="mods.html"><b>Community mods</b><span>Browse mods or submit yours.</span></a>
+<a class="card" href="functions.html"><b>Game functions</b><span>Named functions and code patch targets.</span></a>
 </div>
-<h2>A whole mod in two files</h2>
-<pre><code># mods/torchic-buff/mod.toml
-id = "torchic-buff"
-name = "Torchic buff"
-version = "1.0.0"
-game = "both"
-type = "data"
-
-# mods/torchic-buff/data/pokemon.toml
-[pokemon.Torchic]
-base_speed = 70
-ability2 = "Speed Boost"</code></pre>
-<pre><code>oras-mod build --game "Alpha Sapphire.3ds" --update "v1.4 update.cia" --mods mods/ --out build/</code></pre>
-<p>Copy <code>build/luma</code> to the SD card and turn on <b>Enable game patching</b> in the Luma3DS menu.</p>
 <h2>Help make it better</h2>
 <p>The guides are community-managed: anyone can fix or add to them with a pull request. See <a href="contributing.html">Contributing</a>.
 Building something that loads these mods, like a launcher or a runtime? The <a href="host.html">host guide</a> says what it must do.</p></main>

@@ -966,7 +966,7 @@ def write_mods_page(docs):
     body = f"""<h1>Community mods</h1>
 <p class="lead">Mods made by the community. Nobody reviews them: read each mod's warnings and install only what you trust.
 To install one, download its .zip and unzip it into your <code>mods/</code> folder (or drop it on the eonRS launcher's Mods page),
-then <a href="modding.html#building">build</a>.</p>
+then follow the <a href="modding.html#play-with-native-eonrs">native Play</a> or <a href="modding.html#building">Luma3DS build</a> instructions.</p>
 <p><a class="button" href="{submit}">Submit a mod</a> <a href="{REPO_URL}/tree/main/hub#readme">How the list works</a> ·
 <a href="{REPO_URL}/issues/new?template=report-mod.yml">Report a mod</a></p>
 <p id="count" class="muted">Loading…</p>
@@ -981,7 +981,7 @@ then <a href="modding.html#building">build</a>.</p>
     (docs / "mods.html").write_text(page("Community mods", "mods", body), encoding="utf-8")
 
 
-def write_site(rows, struct_summary, docs, schema):
+def write_site(rows, docs, schema):
     docs.mkdir(parents=True, exist_ok=True)
     for old in docs.glob("*.html"):
         old.unlink()
@@ -1009,29 +1009,13 @@ def write_site(rows, struct_summary, docs, schema):
         f'<div class="n">{len(useful[aid])}</div><span>{sum(r["module"] == "code.bin" for r in useful[aid])} patchable in code.bin</span></a>'
         for aid, title, blurb in AREAS)
     index = f"""<h1>Mod Pokémon Alpha Sapphire &amp; Omega Ruby</h1>
-<p class="lead">oras-modkit builds Luma3DS mods for AS/OR v1.4 from small TOML files: change Pokémon, moves, items, trainers,
-wild encounters and text, swap in your own files, or patch the game's code. It reads your own game dump; nothing of the game is
-in this project.</p>
+<p class="lead">Author ORAS v1.4 mods from your own game dump. Start with the modding guide to choose your host and try an example.</p>
 <div class="cards">
-<a class="card" href="{MODDING_URL}"><b>1. The modding guide</b><span>Install, the mod format, building, putting the result on your SD card.</span></a>
-<a class="card" href="data.html"><b>2. Game data you can edit</b><span>{len(schema['tables'])} tables, {n_fields} named fields and the text files: no code needed.</span></a>
-<a class="card" href="mods.html"><b>Community mods</b><span>Browse mods others have shared, or submit yours.</span></a>
-<a class="card" href="functions.html"><b>3. Game functions</b><span>{sum(len(v) for v in useful.values())} named functions to patch or hook from code/*.toml.</span></a>
+<a class="card" href="{MODDING_URL}"><b>Modding guide</b><span>Native eonRS Play, Luma3DS builds, and example mods.</span></a>
+<a class="card" href="data.html"><b>Game data</b><span>{len(schema['tables'])} tables, {n_fields} named fields and text files.</span></a>
+<a class="card" href="mods.html"><b>Community mods</b><span>Browse mods or submit yours.</span></a>
+<a class="card" href="functions.html"><b>Game functions</b><span>Named functions and code patch targets.</span></a>
 </div>
-<h2>A whole mod in two files</h2>
-<pre><code># mods/torchic-buff/mod.toml
-id = "torchic-buff"
-name = "Torchic buff"
-version = "1.0.0"
-game = "both"
-type = "data"
-
-# mods/torchic-buff/data/pokemon.toml
-[pokemon.Torchic]
-base_speed = 70
-ability2 = "Speed Boost"</code></pre>
-<pre><code>oras-mod build --game "Alpha Sapphire.3ds" --update "v1.4 update.cia" --mods mods/ --out build/</code></pre>
-<p>Copy <code>build/luma</code> to the SD card and turn on <b>Enable game patching</b> in the Luma3DS menu.</p>
 <h2>Help make it better</h2>
 <p>The guides are community-managed: anyone can fix or add to them with a pull request. See <a href="contributing.html">Contributing</a>.
 Building something that loads these mods, like a launcher or a runtime? The <a href="host.html">host guide</a> says what it must do.</p>"""
@@ -1053,7 +1037,16 @@ def main():
     ap.add_argument("--decomp", type=Path, default=ROOT.parent / "oras-decomp")
     ap.add_argument("--include-bulk", action="store_true", help="also list the Atlas's auto_clones/auto_thunks records")
     ap.add_argument("--counts", action="store_true", help="print the topic counts and write nothing")
+    ap.add_argument("--site-only", action="store_true", help="render Pages from checked-in guides, mappings and schema")
     args = ap.parse_args()
+
+    if args.site_only:
+        if args.counts:
+            ap.error("--site-only cannot be combined with --counts")
+        mappings = json.loads((ROOT / "data" / "mappings.json").read_text(encoding="utf-8"))
+        schema = json.loads((ROOT / "data" / "schema.json").read_text(encoding="utf-8"))
+        write_site(mappings["entries"], ROOT / "docs", schema)
+        return
 
     rows, structs, skipped = build(args.atlas, args.decomp, args.include_bulk)
     for r in rows:
@@ -1083,7 +1076,7 @@ def main():
     text = json.dumps(payload, indent=1, ensure_ascii=False)
     (ROOT / "data" / "mappings.json").write_text(text + "\n", encoding="utf-8")
     schema = json.loads((ROOT / "data" / "schema.json").read_text(encoding="utf-8"))
-    write_site(rows, structs, ROOT / "docs", schema)
+    write_site(rows, ROOT / "docs", schema)
     (ROOT / "docs" / "mappings.json").write_text(text + "\n", encoding="utf-8")
     write_header(rows, ROOT / "include" / "oras_mappings.h")
 

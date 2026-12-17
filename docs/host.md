@@ -5,12 +5,12 @@ v1.4. There are two today:
 
 - **`oras-mod build`**, which turns mods into a Luma3DS LayeredFS folder (`romfs/` and
   `code.ips`) for a real 3DS or an emulator.
-- **The eonRS launcher**, which lists, checks and orders mods. Its runtime does not apply
-  them yet. See [Where hosts differ today](#where-hosts-differ-today).
+- **The native eonRS Player Launcher**, which lists, checks and orders mods, then invokes
+  `oras-mod` to build the RomFS overlay for Play. See [Where hosts differ today](#where-hosts-differ-today).
 
 This page is what every host must do, so that a mod behaves the same everywhere. A host can
 use the Rust crates below or write its own code against the same rules. It passes when the
-example mods and the tests in [Tests a host should pass](#tests-a-host-should-pass) pass.
+example mods and the tests in [Tests a host should pass](#10-tests-a-host-should-pass) pass.
 
 Every mod sees the same things on every host, and they are all about the game:
 
@@ -30,7 +30,7 @@ Every mod sees the same things on every host, and they are all about the game:
 | [`data/mappings.json`](../data/mappings.json) | names, AS and OR addresses, sizes and ARM/Thumb mode of game functions |
 | [`data/schema.json`](../data/schema.json) | every table, field and text file a data mod can name (`oras-mod schema`) |
 | [`examples/mods`](../examples/mods) | the example mods every host must load |
-| `eonrs-mods` (in eonRS) | the launcher's side: folders and `.zip` mods, saved order, conflict report, `apply_mods` hook |
+| `eonrs-mods` (in eonRS) | the Launcher mod manager for folders and ZIPs, saved order and conflict reporting |
 
 The library is MIT or Apache-2.0 and links into any Rust host. Other languages can run
 `oras-mod` and read the `build-report.json` it writes.
@@ -133,8 +133,8 @@ that stops on the first one instead (`BuildOptions { deny_conflicts: true }`,
 - **Luma3DS hosts** write `luma/titles/<title ID>/code.ips`. Functions in a CRO (`DllBattle`,
   `DllField`, …) cannot be patched this way, and a host must say so instead of ignoring them.
 - **Runtime hosts** may apply the same bytes to the loaded code.bin, or map each patch to a
-  hook. eonRS will plug in here (`eonrs_mods::apply_mods`). Until it does, it shows code mods
-  as *needs runtime* and must not claim to have applied them.
+  hook. The native eonRS Play path mounts RomFS overlays. Runtime code patching requires
+  separate integration and validation.
 
 ## 8. What a host reports
 
@@ -179,7 +179,7 @@ Nothing of the game goes anywhere but the player's machine.
 | missing dependency | error, nothing built | shown on the mod; the mod stays listed |
 | `author` | required | optional |
 | id with capital letters | accepted | refused |
-| applies mods | yes | not yet: data and asset mods are *ready*, code mods *need runtime* |
+| applies mods | yes | builds and mounts enabled data and asset overlays with the bundled builder. Code patches require a runtime hook. |
 
 These should converge. If you change one host, check this table and say in the pull request
 which way you moved.

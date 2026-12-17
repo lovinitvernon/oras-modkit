@@ -22,8 +22,9 @@ except at the moment you build: they are read from your dump.
    [Submit a mod](https://github.com/lovinitvernon/oras-modkit/issues/new?template=submit-mod.yml)
    form; see [hub/README.md](hub/README.md).
 
-The site's guides are community-managed: see [docs/contributing.md](docs/contributing.md).
-Building a launcher or runtime that loads these mods? See [docs/host.md](docs/host.md).
+Use the [modding guide](docs/modding.md) for current native Launcher support, Luma3DS
+builds and the roles of Mod Studio and Game Knowledge. See the [host guide](docs/host.md)
+for integration and [CONTRIBUTING.md](CONTRIBUTING.md) for documentation and publishing.
 
 ## Build and use
 
@@ -35,7 +36,7 @@ target/release/oras-mod build --game base.3ds --update v1.4-update.cia --mods ex
 Your containers must be decrypted (GodMode9). `--game` may also be a folder of extracted
 files. code.bin and the ExHeader are read by `eonrs-loader` from
 [eonRS](https://github.com/lovinitvernon/eonRS), a git dependency pinned to one commit;
-Cargo fetches it.
+Cargo fetches that pinned loader revision. This CLI workflow requires no eonRS desktop application.
 
 ## Layout
 
