@@ -1,11 +1,11 @@
 """Generate the oras-modkit mappings: data/mappings.json, docs/ (GitHub Pages) and
 include/oras_mappings.h, for Pokemon Alpha Sapphire / Omega Ruby v1.4.
 
-    python -I tools/generate.py --atlas <eonRS>/tools/game_knowledge --decomp <oras-decomp>
+    python -I tools/generate.py --atlas <eonRS-git>/config/as-v1.4/knowledge --decomp <oras-decomp>
                                 [--include-bulk] [--counts]
 
 Sources (read only; nothing of the game is read, only names, addresses and sizes):
-  - the Atlas records (eonRS tools/game_knowledge/records.json and records/*.json):
+  - the Atlas records (eonRS-git config/as-v1.4/knowledge/records.json and records/*.json):
     entries with status STATIC_VERIFIED or RUNTIME_VERIFIED. The bulk records
     (auto_clones, auto_thunks: unnamed machine-code clones and branch thunks) are left
     out unless --include-bulk is given.
@@ -1049,7 +1049,7 @@ Building something that loads these mods, like a launcher or a runtime? The <a h
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--atlas", type=Path, default=ROOT.parent / "eonRS" / "tools" / "game_knowledge")
+    ap.add_argument("--atlas", type=Path, default=ROOT.parent / "eonRS-git" / "config" / "as-v1.4" / "knowledge")
     ap.add_argument("--decomp", type=Path, default=ROOT.parent / "oras-decomp")
     ap.add_argument("--include-bulk", action="store_true", help="also list the Atlas's auto_clones/auto_thunks records")
     ap.add_argument("--counts", action="store_true", help="print the topic counts and write nothing")

@@ -67,11 +67,13 @@ game-like files.
 
 ```sh
 python -I tools/generate.py --counts          # topic counts
-python -I tools/generate.py --atlas ../eonRS/tools/game_knowledge --decomp ../oras-decomp
+python -I tools/generate.py --atlas ../eonRS-git/config/as-v1.4/knowledge --decomp ../oras-decomp
 ```
 
-Inputs: eonRS Atlas records with `STATIC_VERIFIED` / `RUNTIME_VERIFIED` (the bulk
-`auto_clones` / `auto_thunks` records are left out unless `--include-bulk` is given), and
+Inputs: eonRS Atlas records (eonRS-git `config/as-v1.4/knowledge/`) with `STATIC_VERIFIED` /
+`RUNTIME_VERIFIED` (the bulk `auto_clones` / `auto_thunks` records are left out unless
+`--include-bulk` is given; eonRS-git does not track them, so point `--atlas` at a full record
+set for that), and
 oras-decomp's matched functions, `symbols.txt`, OR address map, vtables and `Unk_*` layouts.
 
 | confidence | meaning |
